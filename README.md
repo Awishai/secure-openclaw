@@ -75,57 +75,63 @@ Detailed day-by-day breakdown → [`WORK_PACKAGE.md` §5](./WORK_PACKAGE.md#5-sp
 
 ---
 
-## 🛠️ Quick Start (Day-1 bootstrap)
+## � Quick Start
 
-> ℹ️ **This repo holds the work package & engineering rules only.** The actual
-> codebase we build on is **`ComposioHQ/secure-openclaw`**. Fork it under the
-> Awishai org first, then clone the fork as a sibling directory.
+> **Requires:** Node.js 20 ([`.nvmrc`](./.nvmrc) — `nvm use` to switch automatically), Docker & Docker Compose.
 
-### 1. Fork the upstream repo
+### Option A — Docker (Linux / macOS, recommended)
 
-Open in browser and click **Fork**:
-👉 https://github.com/ComposioHQ/secure-openclaw
+```bash
+git clone https://github.com/Awishai/awish-composio-secureclaw-v2.git
+cd awish-composio-secureclaw-v2
+bash setup.sh   # installs Docker if missing, prompts for keys, starts all services
+```
 
-Suggested target: **`Awishai/secure-openclaw`**.
+`setup.sh` spins up the app, Postgres, and Redis automatically. Once done:
 
-### 2. Clone the fork next to this repo
+| Endpoint | URL |
+|---|---|
+| WhatsApp QR | `http://localhost:4096/qr` |
+| Status | `http://localhost:4096/` |
+| Logs | `docker compose logs -f` |
+
+### Option B — Manual (Windows / PowerShell or any OS)
 
 ```powershell
-# Windows / PowerShell — clone as a sibling of the work-package repo
-cd "$HOME\OneDrive\Masaüstü"
-git clone https://github.com/Awishai/secure-openclaw.git
-cd secure-openclaw
+git clone https://github.com/Awishai/awish-composio-secureclaw-v2.git
+cd awish-composio-secureclaw-v2
 
-# Install deps
+# 1. Set Node version (requires nvm-windows: https://github.com/coreybutler/nvm-windows)
+nvm use 20
+
+# 2. Install dependencies
 npm install
 
-# Configure environment
+# 3. Configure environment
 Copy-Item .env.example .env
-notepad .env
+notepad .env   # fill in the required keys below
+
+# 4. Start (needs a running Postgres + Redis, or use Docker Compose for infra only)
+docker compose up -d postgres redis
+npm start
 ```
 
-Required environment variables (see [`WORK_PACKAGE.md` §3](./WORK_PACKAGE.md#3-tech-stack--accounts-to-create)):
+### Required API keys
 
-| Variable | Where to get it |
-|---|---|
-| `ANTHROPIC_API_KEY` | https://console.anthropic.com/ |
-| `COMPOSIO_API_KEY` | https://platform.composio.dev/ |
-| `TELEGRAM_BOT_TOKEN` | https://core.telegram.org/bots/features#botfather |
+| Variable | Required | Where to get it |
+|---|---|---|
+| `COMPOSIO_API_KEY` | ✅ Always | https://platform.composio.dev/ |
+| `ANTHROPIC_API_KEY` | Only when `AGENT_PROVIDER=claude` | https://console.anthropic.com/ |
+| `AWS_ACCESS_KEY_ID` / `SECRET` | Only when `AGENT_PROVIDER=bedrock` | AWS IAM |
+| `TELEGRAM_BOT_TOKEN` | Only for Telegram adapter | https://t.me/BotFather |
 
-### 3. Sanity check
+> **Free option:** Leave `AGENT_PROVIDER=opencode` (default) — no API credits needed.
 
-```powershell
-node cli.js chat       # ask "What's 2+2?" — should answer
+### Sanity check
+
+```bash
+node cli.js chat   # type "What's 2+2?" — agent should respond
 ```
-
-### 4. Keep this work-package repo alongside
-
-Reference [`WORK_PACKAGE.md`](./WORK_PACKAGE.md) and
-[`.github/copilot-instructions.md`](./.github/copilot-instructions.md) while
-working on the fork. **Copy `.github/copilot-instructions.md` into the fork
-on Day 1** so Copilot picks up the rules there too.
-
-Full Day-1 checklist → [`WORK_PACKAGE.md` §5 Day 1](./WORK_PACKAGE.md#day-1--mon-04-may--bootstrap--discovery).
 
 ---
 
