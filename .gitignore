@@ -1,0 +1,56 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+.pnpm-store/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+
+# Environment / secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Composio / Claude / Anthropic local sessions
+auth_whatsapp/
+.secure-openclaw/
+~/secure-openclaw/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# IDE / OS
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
+.idea/
+.DS_Store
+Thumbs.db
+
+# Coverage / test artifacts
+coverage/
+.nyc_output/
+*.lcov
+
+# Docker
+*.pid
+.docker/
+
+# Python (in case any helper scripts land here)
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Prisma
+prisma/migrations/dev.db*

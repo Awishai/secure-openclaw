@@ -1,0 +1,169 @@
+# deployment.yaml — Main secure-openclaw application.
+#
+# Before applying:
+#   1. Run scripts/push-to-ecr.sh to push the image to ECR.
+#   2. Replace <ACCOUNT_ID> below with your AWS account ID.
+#      (output of: aws sts get-caller-identity --query Account --output text)
+#   3. Apply secret.yaml with real values FIRST:
+#      kubectl apply -f k8s/secret.yaml   # after filling in <REPLACE_ME> values
+#
+# Image reference format:
+#   <ACCOUNT_ID>.dkr.ecr.eu-north-1.amazonaws.com/awish-composio-secureclaw:latest
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openclaw
+  namespace: awish
+  labels:
+    app: openclaw
+    version: "latest"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openclaw
+  strategy:
+    type: Recreate   # Only one replica — avoid split-brain on WhatsApp session volume
+  template:
+    metadata:
+      labels:
+        app: openclaw
+        version: "latest"
+    spec:
+      # ── Security context ─────────────────────────────────────────────────────
+      # runAsNonRoot/runAsUser are NOT set at pod level — each container handles
+      # its own user. Init containers (busybox) run as root for the nc checks;
+      # the main container uses the Dockerfile's USER claw directive.
+      # fsGroup:1001 ensures PVC mounts are accessible to claw (UID 1001).
+      securityContext:
+        fsGroup: 1001
+
+      # ── Init container: wait for Postgres and Redis before starting ───────────
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z postgres-svc 5432; do
+                echo "Waiting for postgres-svc:5432..."; sleep 2
+              done
+              echo "Postgres is ready."
+        - name: wait-for-redis
+          image: busybox:1.36
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z redis-svc 6379; do
+                echo "Waiting for redis-svc:6379..."; sleep 2
+              done
+              echo "Redis is ready."
+
+      containers:
+        - name: openclaw
+          image: 132334511886.dkr.ecr.eu-north-1.amazonaws.com/awish-composio-secureclaw:latest
+          imagePullPolicy: Always
+          ports:
+            - name: gateway
+              containerPort: 4096
+              protocol: TCP
+
+          # ── Environment — non-sensitive values from ConfigMap ─────────────────
+          envFrom:
+            - configMapRef:
+                name: openclaw-config
+
+          # ── Environment — sensitive values from Secret ────────────────────────
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: ANTHROPIC_API_KEY
+                  optional: true   # Only required when AGENT_PROVIDER=claude
+            - name: COMPOSIO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: COMPOSIO_API_KEY
+            - name: TELEGRAM_BOT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: TELEGRAM_BOT_TOKEN
+                  optional: true
+            - name: BREVO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: BREVO_API_KEY
+                  optional: true
+            - name: SMS_SENDER_NAME
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: SMS_SENDER_NAME
+                  optional: true
+
+          # ── Volume mounts ─────────────────────────────────────────────────────
+          volumeMounts:
+            - name: wa-auth
+              mountPath: /app/auth_whatsapp
+            - name: memory
+              mountPath: /home/claw/secure-openclaw
+
+          # ── Resource limits ───────────────────────────────────────────────────
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+
+          # ── Probes ────────────────────────────────────────────────────────────
+          livenessProbe:
+            httpGet:
+              path: /
+              port: gateway
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 3
+
+          readinessProbe:
+            httpGet:
+              path: /
+              port: gateway
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+
+          # ── Graceful shutdown (matches 25s target from architecture rules) ────
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
+          terminationMessagePolicy: FallbackToLogsOnError
+
+      terminationGracePeriodSeconds: 30
+
+      # ── Volumes ───────────────────────────────────────────────────────────────
+      volumes:
+        - name: wa-auth
+          persistentVolumeClaim:
+            claimName: openclaw-wa-auth-pvc
+        - name: memory
+          persistentVolumeClaim:
+            claimName: openclaw-memory-pvc

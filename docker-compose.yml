@@ -1,0 +1,65 @@
+services:
+  openclaw:
+    build: .
+    env_file: .env
+    ports:
+      - "4096:4096"
+    volumes:
+      - wa-auth:/app/auth_whatsapp
+      - memory:/home/claw/secure-openclaw
+      - ./agent/claude-agent.js:/app/agent/claude-agent.js:ro
+    environment:
+      - DATABASE_URL=postgresql://openclaw:openclaw@postgres:5432/openclaw
+      - REDIS_URL=redis://redis:6379
+      - AGENT_PROVIDER=${AGENT_PROVIDER:-bedrock}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_REGION=${AWS_REGION:-eu-north-1}
+      - AWS_SESSION_TOKEN=${AWS_SESSION_TOKEN:-}
+      - BEDROCK_MODEL=${BEDROCK_MODEL:-anthropic.claude-sonnet-4-6}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - COMPOSIO_API_KEY=${COMPOSIO_API_KEY}
+      - COMPOSIO_ENTITY_ID=${COMPOSIO_ENTITY_ID:-default-user}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - TELEGRAM_ALLOWED_DMS=${TELEGRAM_ALLOWED_DMS:-*}
+      - TELEGRAM_ALLOWED_GROUPS=${TELEGRAM_ALLOWED_GROUPS:-}
+      - WHATSAPP_ALLOWED_DMS=${WHATSAPP_ALLOWED_DMS:-}
+      - WHATSAPP_ALLOWED_GROUPS=${WHATSAPP_ALLOWED_GROUPS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: openclaw
+      POSTGRES_PASSWORD: openclaw
+      POSTGRES_DB: openclaw
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U openclaw -d openclaw"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  wa-auth:
+  memory:
+  pg-data:
+  redis-data:

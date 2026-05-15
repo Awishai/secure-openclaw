@@ -1,0 +1,38 @@
+# configmap.yaml — Non-sensitive runtime configuration for secure-openclaw.
+#
+# Sensitive values (API keys, tokens, passwords) live in secret.yaml.
+# Update the ECR image URI in deployment.yaml after running scripts/push-to-ecr.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openclaw-config
+  namespace: awish
+  labels:
+    app: openclaw
+data:
+  # ── AI Provider ─────────────────────────────────────────────────────────────
+  # Options: bedrock | claude | opencode
+  AGENT_PROVIDER: "bedrock"
+  BEDROCK_MODEL: "anthropic.claude-sonnet-4-6"
+  # OPENCODE_MODEL: "opencode/big-pickle"
+
+  # ── AWS ─────────────────────────────────────────────────────────────────────
+  AWS_REGION: "eu-north-1"
+
+  # ── Database ─────────────────────────────────────────────────────────────────
+  DATABASE_URL: "postgresql://openclaw:openclaw@postgres-svc:5432/openclaw"
+
+  # ── Cache ────────────────────────────────────────────────────────────────────
+  REDIS_URL: "redis://redis-svc:6379"
+
+  # ── Gateway ──────────────────────────────────────────────────────────────────
+  COMPOSIO_ENTITY_ID: "default-user"
+
+  # ── Telegram ─────────────────────────────────────────────────────────────────
+  # Comma-separated Telegram user IDs, or * for all
+  TELEGRAM_ALLOWED_DMS: "*"
+  TELEGRAM_ALLOWED_GROUPS: ""
+
+  # ── WhatsApp ──────────────────────────────────────────────────────────────────
+  WHATSAPP_ALLOWED_DMS: ""
+  WHATSAPP_ALLOWED_GROUPS: ""
