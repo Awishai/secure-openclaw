@@ -29,5 +29,9 @@ spec:
       port: 4096
       targetPort: gateway
       protocol: TCP
+    - name: webchat
+      port: 4097
+      targetPort: webchat
+      protocol: TCP
   # Preserve client source IP (useful for Telegram IP allow-listing)
   externalTrafficPolicy: Local

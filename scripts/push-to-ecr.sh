@@ -22,7 +22,7 @@ set -euo pipefail
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 IMAGE_TAG="${1:-${IMAGE_TAG:-latest}}"
-REGION="${AWS_REGION:-eu-north-1}"
+REGION="${AWS_REGION:-us-east-1}"
 REPO_NAME="${ECR_REPO_NAME:-awish-composio-secureclaw}"
 IMAGE_SHA="${IMAGE_SHA:-sha256:e2563b23f74e3ec43a4afdbdb0d2712944e662933a0aa3637569ec3b9de4d748}"
 

@@ -63,11 +63,14 @@ spec:
 
       containers:
         - name: openclaw
-          image: 132334511886.dkr.ecr.eu-north-1.amazonaws.com/awish-composio-secureclaw:latest
+          image: 132334511886.dkr.ecr.us-east-1.amazonaws.com/awish-composio-secureclaw:latest
           imagePullPolicy: Always
           ports:
             - name: gateway
               containerPort: 4096
+              protocol: TCP
+            - name: webchat
+              containerPort: 4097
               protocol: TCP
 
           # ── Environment — non-sensitive values from ConfigMap ─────────────────

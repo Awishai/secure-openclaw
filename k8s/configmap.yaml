@@ -17,7 +17,7 @@ data:
   # OPENCODE_MODEL: "opencode/big-pickle"
 
   # ── AWS ─────────────────────────────────────────────────────────────────────
-  AWS_REGION: "eu-north-1"
+  AWS_REGION: "us-east-1"
 
   # ── Database ─────────────────────────────────────────────────────────────────
   DATABASE_URL: "postgresql://openclaw:openclaw@postgres-svc:5432/openclaw"
@@ -27,6 +27,13 @@ data:
 
   # ── Gateway ──────────────────────────────────────────────────────────────────
   COMPOSIO_ENTITY_ID: "default-user"
+
+  # ── WebChat adapter (HTTP/SSE API for server-to-server integration) ──────────
+  # Exposes POST /message and GET /events?sessionId=X on WEBCHAT_PORT.
+  # Awish API server uses: http://openclaw-svc.awish.svc.cluster.local:4097
+  # NOTE: keep WEBCHAT_PORT != 4097 only if AGENT_PROVIDER=opencode (port conflict).
+  WEBCHAT_ENABLED: "true"
+  WEBCHAT_PORT: "4097"
 
   # ── Telegram ─────────────────────────────────────────────────────────────────
   # Comma-separated Telegram user IDs, or * for all
