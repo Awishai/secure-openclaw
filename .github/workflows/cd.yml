@@ -1,0 +1,168 @@
+name: cd
+
+# Continuous deployment: build → push to ECR → rollout to EKS → smoke test → auto-rollback.
+# Triggered only after ci.yml is green on main/production (or manually for hotfix).
+
+on:
+  workflow_run:
+    workflows: ["ci"]
+    types: [completed]
+    branches: [main, production]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Override image tag (defaults to commit SHA)"
+        required: false
+        type: string
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false   # never cancel a rollout in flight
+
+permissions:
+  id-token: write              # OIDC token for AWS
+  contents: read
+  deployments: write
+
+jobs:
+  guard:
+    # Only proceed if the triggering CI run succeeded.
+    # workflow_dispatch bypasses this naturally.
+    name: gate
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       (github.event.workflow_run.head_branch == 'main' ||
+        github.event.workflow_run.head_branch == 'production'))
+    steps:
+      - run: echo "ci passed on ${{ github.event.workflow_run.head_branch || github.ref_name }}"
+
+  deploy:
+    name: build + deploy
+    needs: guard
+    runs-on: ubuntu-latest
+    # Security model on GitHub Free (no Environment protection rules available
+    # on private repos): the OIDC trust policy on AWS_DEPLOY_ROLE_ARN already
+    # restricts which refs may assume the role (main + production only), and
+    # push access to main is restricted to the repo collaborators (Altan + Metehan).
+    timeout-minutes: 25
+
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      EKS_NAMESPACE: ${{ vars.EKS_NAMESPACE }}
+      DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
+      HEALTHCHECK_URL: ${{ vars.HEALTHCHECK_URL }}
+
+    steps:
+      - name: Checkout (resolve commit from triggering CI)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            echo "IMAGE_TAG=${{ inputs.image_tag }}" >>"$GITHUB_OUTPUT"
+          else
+            echo "IMAGE_TAG=${{ github.event.workflow_run.head_sha || github.sha }}" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gha-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          provenance: false
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.IMAGE_TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: latest
+
+      - name: Configure kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --region "${AWS_REGION}" \
+            --name  "${EKS_CLUSTER_NAME}"
+
+      - name: Record previous image (for rollback)
+        id: prev
+        run: |
+          PREV=$(kubectl -n "${EKS_NAMESPACE}" get deploy "${DEPLOYMENT_NAME}" \
+                 -o jsonpath='{.spec.template.spec.containers[0].image}' || echo "")
+          echo "PREVIOUS_IMAGE=${PREV}" >>"$GITHUB_OUTPUT"
+          echo "previous image: ${PREV}"
+
+      - name: Rollout new image
+        id: rollout
+        run: |
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ steps.tag.outputs.IMAGE_TAG }}"
+          echo "deploying ${IMAGE}"
+          kubectl -n "${EKS_NAMESPACE}" set image \
+            "deployment/${DEPLOYMENT_NAME}" \
+            "${DEPLOYMENT_NAME}=${IMAGE}" \
+            --record
+          kubectl -n "${EKS_NAMESPACE}" rollout status \
+            "deployment/${DEPLOYMENT_NAME}" --timeout=8m
+
+      - name: Smoke test
+        id: smoke
+        if: success()
+        run: |
+          set -e
+          URL="${HEALTHCHECK_URL:-https://api.awish.ai/health}"
+          for i in 1 2 3 4 5; do
+            code=$(curl -fsS -o /tmp/h.out -w "%{http_code}" "${URL}" || echo "000")
+            echo "attempt ${i}: HTTP ${code}"
+            if [ "${code}" = "200" ]; then
+              cat /tmp/h.out || true
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "smoke test failed"; exit 1
+
+      - name: Auto-rollback on failure
+        if: failure() && steps.prev.outputs.PREVIOUS_IMAGE != ''
+        run: |
+          echo "❌ deploy failed — rolling back to ${{ steps.prev.outputs.PREVIOUS_IMAGE }}"
+          kubectl -n "${EKS_NAMESPACE}" set image \
+            "deployment/${DEPLOYMENT_NAME}" \
+            "${DEPLOYMENT_NAME}=${{ steps.prev.outputs.PREVIOUS_IMAGE }}"
+          kubectl -n "${EKS_NAMESPACE}" rollout status \
+            "deployment/${DEPLOYMENT_NAME}" --timeout=5m
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Deployment summary"
+            echo "- Image: \`${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ steps.tag.outputs.IMAGE_TAG }}\`"
+            echo "- Previous: \`${{ steps.prev.outputs.PREVIOUS_IMAGE }}\`"
+            echo "- Rollout: ${{ steps.rollout.outcome }}"
+            echo "- Smoke: ${{ steps.smoke.outcome }}"
+          } >>"$GITHUB_STEP_SUMMARY"

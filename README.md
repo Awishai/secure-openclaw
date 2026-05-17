@@ -8,7 +8,48 @@ Built on top of [`ComposioHQ/secure-openclaw`](https://github.com/ComposioHQ/sec
 
 ---
 
-## 📍 Start Here
+## � Production deployment (2026-05-16)
+
+Production infrastructure for the dedicated EKS cluster `awish-automation-prod`
+lives under [`infra/`](./infra) and is fully test-gated:
+
+| Phase | Artifact location               | Tests (vitest)                                 |
+|------:|---------------------------------|------------------------------------------------|
+|   1   | `infra/phase1-cluster/`         | `tests/phases/phase1.cluster.test.js`          |
+|   2   | `infra/phase2-data/`            | `tests/phases/phase2.data.test.js`             |
+|   3   | `infra/phase3-k8s/`             | `tests/phases/phase3.k8s.test.js`              |
+|   4   | `infra/phase4-traffic/`         | `tests/phases/phase4.traffic.test.js`          |
+|   5   | `infra/phase5-observability/`   | `tests/phases/phase5.observability.test.js`    |
+|   6   | `infra/phase6-decommission/`    | `tests/phases/phase6.decommission.test.js`     |
+|   8   | `infra/phase8-cicd/` + `.github/workflows/` | `tests/phases/phase8.cicd.test.js` |
+
+Run the full test suite locally:
+```bash
+npm install
+npm run test:all      # 113 tests, ~20s (incl. live kubectl --dry-run=client)
+npm run test:phases   # phase tests only
+npm test              # original unit tests only
+```
+
+Step-by-step rollout: [`PRODUCTION_DEPLOYMENT.md`](./PRODUCTION_DEPLOYMENT.md).
+CI/CD pipeline (for repo maintainers): [`CICD.md`](./CICD.md).
+Plan & status: [`ROADMAP.md`](./ROADMAP.md) · [`TODOS.md`](./TODOS.md).
+
+### CI/CD at a glance
+
+- **One-shot setup**: `cd infra/phase8-cicd && .\bootstrap-cicd.ps1` (or `.sh`).
+  Bot creates the IAM OIDC role, deploys the CFN stack, binds the EKS cluster,
+  sets all 8 GitHub repo Variables, configures the `production` environment +
+  required-reviewer, and locks branch protection on `main`. **Two commands
+  total**: `aws sso login`, then run the bot. Idempotent.
+- **Push to any branch** → `ci.yml` runs unit + phase tests + Docker build (no push).
+- **Merge to `main`** → `cd.yml` waits for approval in the GitHub `production` environment, then builds the image, pushes to ECR, rolls out `deployment/openclaw` on `awish-automation-prod`, smoke-tests `/health`, and auto-rolls-back on any failure.
+- **Auth**: short-lived GitHub OIDC → AWS IAM role (no static keys to manage).
+- **Rollback**: `Actions → rollback → Run workflow` (confirm `ROLLBACK`).
+
+---
+
+## �📍 Start Here
 
 | You are... | Read this first |
 |---|---|

@@ -1,0 +1,12 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: openclaw
+  namespace: awish-prod
+  labels:
+    app: openclaw
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: openclaw

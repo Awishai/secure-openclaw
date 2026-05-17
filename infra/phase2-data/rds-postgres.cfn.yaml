@@ -1,0 +1,104 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  awish-automation-prod — RDS PostgreSQL 15 (Multi-AZ, gp3, encrypted).
+  Replaces the in-pod Postgres of openclaw to remove the single-AZ EBS risk
+  and provide point-in-time recovery + automated backups.
+
+Parameters:
+  ClusterName:
+    Type: String
+    Default: awish-automation-prod
+  DbInstanceClass:
+    Type: String
+    Default: db.t4g.medium
+    Description: 2 vCPU / 4 GiB Graviton2 — sufficient for openclaw workload baseline
+  DbAllocatedStorage:
+    Type: Number
+    Default: 100
+    MinValue: 20
+  DbMaxAllocatedStorage:
+    Type: Number
+    Default: 500
+  PostgresSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: At least 2 subnets in 2 AZs (private)
+  PostgresSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  MasterUsername:
+    Type: String
+    Default: awishadmin
+    NoEcho: false
+  MasterPasswordSecretArn:
+    Type: String
+    Description: ARN of the Secrets Manager secret holding {username,password}
+
+Resources:
+  # ── Subnet group spans ≥ 2 AZs ─────────────────────────────────────────────
+  DBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: !Sub "Postgres subnet group for ${ClusterName}"
+      SubnetIds: !Ref PostgresSubnetIds
+      Tags:
+        - Key: Project
+          Value: awish-ai
+
+  # ── Parameter group with logical replication + safer defaults ──────────────
+  DBParameterGroup:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: !Sub "Postgres 15 params for ${ClusterName}"
+      Family: postgres15
+      Parameters:
+        rds.force_ssl: "1"
+        log_statement: "ddl"
+        log_min_duration_statement: "1000"
+
+  # ── DB instance ────────────────────────────────────────────────────────────
+  PostgresInstance:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: !Sub "${ClusterName}-pg"
+      Engine: postgres
+      EngineVersion: "15.7"
+      DBInstanceClass: !Ref DbInstanceClass
+      AllocatedStorage: !Ref DbAllocatedStorage
+      MaxAllocatedStorage: !Ref DbMaxAllocatedStorage
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: true
+      PubliclyAccessible: false
+      DBSubnetGroupName: !Ref DBSubnetGroup
+      DBParameterGroupName: !Ref DBParameterGroup
+      VPCSecurityGroups:
+        - !Ref PostgresSecurityGroupId
+      MasterUsername: !Ref MasterUsername
+      MasterUserPassword: !Sub "{{resolve:secretsmanager:${MasterPasswordSecretArn}:SecretString:password}}"
+      BackupRetentionPeriod: 14
+      PreferredBackupWindow: "02:00-03:00"
+      PreferredMaintenanceWindow: "sun:03:30-sun:04:30"
+      DeletionProtection: true
+      EnablePerformanceInsights: true
+      PerformanceInsightsRetentionPeriod: 7
+      EnableCloudwatchLogsExports:
+        - postgresql
+        - upgrade
+      AutoMinorVersionUpgrade: true
+      CopyTagsToSnapshot: true
+      Tags:
+        - Key: Project
+          Value: awish-ai
+        - Key: Component
+          Value: openclaw-database
+
+Outputs:
+  PostgresEndpoint:
+    Value: !GetAtt PostgresInstance.Endpoint.Address
+    Export:
+      Name: !Sub "${ClusterName}-postgres-endpoint"
+  PostgresPort:
+    Value: !GetAtt PostgresInstance.Endpoint.Port
+    Export:
+      Name: !Sub "${ClusterName}-postgres-port"

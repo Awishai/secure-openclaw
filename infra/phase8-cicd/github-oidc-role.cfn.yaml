@@ -1,0 +1,114 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  GitHub Actions OIDC trust + IAM role for awish-composio-secureclaw-v2 CI/CD.
+  Allows the Awishai/awish-composio-secureclaw-v2 repository to assume an IAM
+  role with permissions to push to ECR and update the openclaw deployment on
+  the awish-automation-prod EKS cluster. No long-lived AWS keys required.
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Default: Awishai
+  RepoName:
+    Type: String
+    Default: awish-composio-secureclaw-v2
+  AllowedBranches:
+    Type: CommaDelimitedList
+    Default: "main,production"
+    Description: Branches/refs allowed to assume the deployment role
+  EcrRepository:
+    Type: String
+    Default: awish-composio-secureclaw
+  EksClusterName:
+    Type: String
+    Default: awish-automation-prod
+  Region:
+    Type: String
+    Default: us-east-1
+
+Resources:
+  # NOTE: Assumes the GitHub OIDC provider already exists in IAM. The
+  # bootstrap-cicd bot creates it on first run via aws iam
+  # create-open-id-connect-provider with thumbprint
+  # 6938fd4d98bab03faadb97b34396831e3780aea1.
+
+  GitHubActionsDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "github-${RepoName}-deploy"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub:
+                  - !Sub "repo:${GitHubOrg}/${RepoName}:ref:refs/heads/main"
+                  - !Sub "repo:${GitHubOrg}/${RepoName}:ref:refs/heads/production"
+                  - !Sub "repo:${GitHubOrg}/${RepoName}:environment:production"
+      Policies:
+        - PolicyName: ecr-push
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: EcrAuth
+                Effect: Allow
+                Action:
+                  - ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPushPull
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                  - ecr:PutImage
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:DescribeRepositories
+                  - ecr:ListImages
+                Resource:
+                  - !Sub "arn:aws:ecr:${Region}:${AWS::AccountId}:repository/${EcrRepository}"
+
+        - PolicyName: eks-describe-cluster
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - eks:DescribeCluster
+                  - eks:ListClusters
+                Resource: !Sub "arn:aws:eks:${Region}:${AWS::AccountId}:cluster/${EksClusterName}"
+
+        - PolicyName: read-only-rollback-data
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudwatch:GetMetricData
+                  - cloudwatch:DescribeAlarms
+                Resource: "*"
+
+      Tags:
+        - Key: Project
+          Value: awish-ai
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: Repo
+          Value: !Sub "${GitHubOrg}/${RepoName}"
+
+Outputs:
+  DeployRoleArn:
+    Description: Set this as the AWS_DEPLOY_ROLE_ARN GitHub repo variable
+    Value: !GetAtt GitHubActionsDeployRole.Arn
+    Export:
+      Name: !Sub "${RepoName}-github-deploy-role-arn"

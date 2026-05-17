@@ -1,0 +1,75 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  awish-automation-prod — ElastiCache Redis 7.x replication group
+  (Multi-AZ, automatic failover, at-rest + in-transit encryption).
+  Replaces the in-pod Redis used by openclaw for session + rate-limit state.
+
+Parameters:
+  ClusterName:
+    Type: String
+    Default: awish-automation-prod
+  CacheNodeType:
+    Type: String
+    Default: cache.t4g.small
+  RedisSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+  RedisSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  AuthTokenSecretArn:
+    Type: String
+    Description: Secrets Manager ARN holding {authToken}
+
+Resources:
+  CacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: !Sub "Redis subnet group for ${ClusterName}"
+      SubnetIds: !Ref RedisSubnetIds
+
+  CacheParameterGroup:
+    Type: AWS::ElastiCache::ParameterGroup
+    Properties:
+      CacheParameterGroupFamily: redis7
+      Description: !Sub "Redis 7 params for ${ClusterName}"
+      Properties:
+        maxmemory-policy: allkeys-lru
+
+  RedisReplicationGroup:
+    Type: AWS::ElastiCache::ReplicationGroup
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      ReplicationGroupId: !Sub "${ClusterName}-redis"
+      ReplicationGroupDescription: !Sub "Redis HA for ${ClusterName}"
+      Engine: redis
+      EngineVersion: "7.1"
+      CacheNodeType: !Ref CacheNodeType
+      AutomaticFailoverEnabled: true
+      MultiAZEnabled: true
+      NumCacheClusters: 2
+      CacheSubnetGroupName: !Ref CacheSubnetGroup
+      CacheParameterGroupName: !Ref CacheParameterGroup
+      SecurityGroupIds:
+        - !Ref RedisSecurityGroupId
+      AtRestEncryptionEnabled: true
+      TransitEncryptionEnabled: true
+      AuthToken: !Sub "{{resolve:secretsmanager:${AuthTokenSecretArn}:SecretString:authToken}}"
+      SnapshotRetentionLimit: 7
+      SnapshotWindow: "02:30-03:30"
+      PreferredMaintenanceWindow: "sun:04:30-sun:05:30"
+      AutoMinorVersionUpgrade: true
+      Tags:
+        - Key: Project
+          Value: awish-ai
+        - Key: Component
+          Value: openclaw-cache
+
+Outputs:
+  PrimaryEndpoint:
+    Value: !GetAtt RedisReplicationGroup.PrimaryEndPoint.Address
+    Export:
+      Name: !Sub "${ClusterName}-redis-primary-endpoint"
+  ReaderEndpoint:
+    Value: !GetAtt RedisReplicationGroup.ReaderEndPoint.Address
+    Export:
+      Name: !Sub "${ClusterName}-redis-reader-endpoint"

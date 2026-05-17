@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openclaw-config
+  namespace: awish-prod
+  labels:
+    app: openclaw
+data:
+  NODE_ENV: "production"
+  GATEWAY_PORT: "4096"
+  LOG_LEVEL: "info"
+  AGENT_PROVIDER: "claude"
+  AGENT_MAX_TURNS: "10"
+  WHATSAPP_ENABLED: "true"
+  TELEGRAM_ENABLED: "true"
+  IMESSAGE_ENABLED: "false"
+  SIGNAL_ENABLED: "false"
+  TZ: "Europe/Istanbul"
+  # Database/Redis hosts are resolved from RDS/ElastiCache endpoints (Phase 2).
+  # Actual connection strings come from ExternalSecret (03-external-secrets.yaml).
+  POSTGRES_SSL: "require"
+  REDIS_TLS: "true"

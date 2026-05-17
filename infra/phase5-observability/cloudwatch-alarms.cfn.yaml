@@ -1,0 +1,154 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  awish-automation-prod — CloudWatch alarms covering openclaw gateway SLOs.
+  Hooks into Container Insights metrics (ContainerInsights namespace) plus
+  ALB metrics (AWS/ApplicationELB) for the api.awish.ai listener.
+
+Parameters:
+  ClusterName:
+    Type: String
+    Default: awish-automation-prod
+  Namespace:
+    Type: String
+    Default: awish-prod
+  LoadBalancerFullName:
+    Type: String
+    Description: e.g. app/k8s-awishautomationprod-xxx/abc123
+  TargetGroupFullName:
+    Type: String
+    Description: e.g. targetgroup/k8s-openclaw-xxx/abc123
+  AlertTopicArn:
+    Type: String
+    Description: SNS topic ARN for paging (PagerDuty/Slack subscriber)
+
+Resources:
+  # 1) High CPU on openclaw pods (Container Insights pod-level)
+  OpenclawHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-openclaw-high-cpu"
+      AlarmDescription: openclaw pod CPU > 80% sustained 5m → scale or investigate
+      Namespace: ContainerInsights
+      MetricName: pod_cpu_utilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ClusterName
+        - Name: Namespace
+          Value: !Ref Namespace
+        - Name: PodName
+          Value: openclaw
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+      OKActions: [!Ref AlertTopicArn]
+
+  # 2) High memory
+  OpenclawHighMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-openclaw-high-memory"
+      AlarmDescription: openclaw pod memory > 85% sustained 5m
+      Namespace: ContainerInsights
+      MetricName: pod_memory_utilization
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ClusterName
+        - Name: Namespace
+          Value: !Ref Namespace
+        - Name: PodName
+          Value: openclaw
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 85
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+
+  # 3) Container restart storm
+  OpenclawRestartAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-openclaw-restart-storm"
+      AlarmDescription: openclaw container restarted ≥3 times in 10 minutes
+      Namespace: ContainerInsights
+      MetricName: pod_number_of_container_restarts
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref ClusterName
+        - Name: Namespace
+          Value: !Ref Namespace
+        - Name: PodName
+          Value: openclaw
+      Statistic: Maximum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+
+  # 4) p95 latency on ALB > 2s
+  OpenclawHighLatencyAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-openclaw-p95-latency"
+      AlarmDescription: api.awish.ai p95 latency > 2s sustained 5m
+      Namespace: AWS/ApplicationELB
+      MetricName: TargetResponseTime
+      ExtendedStatistic: p95
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerFullName
+        - Name: TargetGroup
+          Value: !Ref TargetGroupFullName
+      Period: 60
+      EvaluationPeriods: 5
+      Threshold: 2.0
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+
+  # 5) ALB 5xx error rate
+  Openclaw5xxAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-openclaw-5xx-errors"
+      AlarmDescription: ALB target 5xx > 10 / minute on api.awish.ai
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions:
+        - Name: LoadBalancer
+          Value: !Ref LoadBalancerFullName
+        - Name: TargetGroup
+          Value: !Ref TargetGroupFullName
+      Statistic: Sum
+      Period: 60
+      EvaluationPeriods: 3
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]
+
+  # 6) RDS Postgres CPU
+  PostgresHighCpuAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub "${ClusterName}-postgres-high-cpu"
+      AlarmDescription: RDS Postgres CPU > 80% sustained 10m
+      Namespace: AWS/RDS
+      MetricName: CPUUtilization
+      Dimensions:
+        - Name: DBInstanceIdentifier
+          Value: !Sub "${ClusterName}-pg"
+      Statistic: Average
+      Period: 60
+      EvaluationPeriods: 10
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopicArn]

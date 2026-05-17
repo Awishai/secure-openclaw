@@ -1,0 +1,66 @@
+# Default-deny baseline + explicit allow-lists for openclaw.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: awish-prod
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: openclaw-allow
+  namespace: awish-prod
+spec:
+  podSelector:
+    matchLabels:
+      app: openclaw
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # Allow ingress from the ALB ingress controller and other pods in the same ns
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - podSelector: {}
+      ports:
+        - protocol: TCP
+          port: 4096
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # External APIs (Anthropic, Composio, Telegram, Brevo, WhatsApp)
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32   # block IMDS
+              - 10.0.0.0/8           # block other VPCs (except managed services below)
+      ports:
+        - protocol: TCP
+          port: 443
+    # RDS Postgres (cluster VPC)
+    - to:
+        - ipBlock:
+            cidr: 10.42.0.0/16
+      ports:
+        - protocol: TCP
+          port: 5432
+    # ElastiCache Redis (cluster VPC)
+    - to:
+        - ipBlock:
+            cidr: 10.42.0.0/16
+      ports:
+        - protocol: TCP
+          port: 6379
