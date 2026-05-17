@@ -1,11 +1,11 @@
 /**
  * Phase 3 — Production k8s manifests validation.
- * Uses kubectl --dry-run=client (no live cluster needed) + structural assertions.
+ * Uses kubeconform for true offline schema validation (no live cluster needed)
+ * + structural assertions on the parsed YAML.
  */
 import { describe, it, expect } from 'vitest'
 import path from 'node:path'
-import fs from 'node:fs'
-import { readYaml, readYamlAll, exists, readText, kubectlClientDryRun, hasBinary, repoRoot } from './helpers.js'
+import { readYaml, readYamlAll, exists, readText, kubeconformValidate, hasBinary, repoRoot } from './helpers.js'
 
 const K8S = 'infra/phase3-k8s'
 const files = {
@@ -30,21 +30,22 @@ describe('Phase 3 — k8s production manifests', () => {
     }
   })
 
-  if (hasBinary('kubectl')) {
-    it('all manifests pass kubectl --dry-run=client', () => {
-      // ExternalSecret CRDs are installed at runtime by the external-secrets-operator
-      // Helm chart — kubectl client cannot resolve their RESTMapping locally, so
-      // we skip CRD-only manifests in the dry-run sweep.
-      const skipCrdOnly = new Set(['esecrets'])
+  if (hasBinary('kubeconform')) {
+    it('all manifests pass kubeconform offline schema validation', () => {
+      const failures = []
       for (const [k, p] of Object.entries(files)) {
-        if (skipCrdOnly.has(k)) continue
         const abs = path.join(repoRoot, p)
-        const res = kubectlClientDryRun(abs)
-        expect(res.code, `kubectl dry-run failed for ${p}:\n${res.stderr}`).toBe(0)
+        const res = kubeconformValidate(abs, { kubernetesVersion: '1.32.0' })
+        if (res.code !== 0) {
+          failures.push(`${k} (${p}):\n${res.stdout}\n${res.stderr}`)
+        }
       }
+      expect(failures, `kubeconform validation failures:\n${failures.join('\n---\n')}`).toEqual([])
     })
   } else {
-    it.skip('kubectl not present — skipping dry-run validation', () => {})
+    it.fails('kubeconform is required for manifest validation — install from https://github.com/yannh/kubeconform', () => {
+      expect(hasBinary('kubeconform')).toBe(true)
+    })
   }
 
   it('namespace is awish-prod', () => {
