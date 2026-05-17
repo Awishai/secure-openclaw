@@ -52,7 +52,7 @@ export function hasBinary (cmd) {
  */
 export function kubectlClientDryRun (absFile) {
   try {
-    const out = execSync(`kubectl apply --dry-run=client -o name -f "${absFile}"`, {
+    const out = execSync(`kubectl apply --dry-run=client --validate=false -o name -f "${absFile}"`, {
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8'
     })
