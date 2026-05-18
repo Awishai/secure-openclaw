@@ -1,0 +1,49 @@
+# configmap.yaml — Non-sensitive runtime configuration for secure-openclaw.
+#
+# Sensitive values (API keys, tokens, passwords) live in secret.yaml.
+# Update the ECR image URI in deployment.yaml after running scripts/push-to-ecr.sh.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: openclaw-config
+  namespace: awish
+  labels:
+    app: openclaw
+data:
+  # ── AI Provider ─────────────────────────────────────────────────────────────
+  # Options: bedrock | claude | opencode
+  AGENT_PROVIDER: "claude"
+  # BEDROCK_MODEL: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+  # OPENCODE_MODEL: "opencode/big-pickle"
+
+  # ── AWS ─────────────────────────────────────────────────────────────────────
+  AWS_REGION: "us-east-1"
+
+  # ── Database ─────────────────────────────────────────────────────────────────
+  DATABASE_URL: "postgresql://openclaw:openclaw@postgres-svc:5432/openclaw"
+
+  # ── Cache ────────────────────────────────────────────────────────────────────
+  REDIS_URL: "redis://redis-svc:6379"
+
+  # ── Gateway ──────────────────────────────────────────────────────────────────
+  COMPOSIO_ENTITY_ID: "default-user"
+
+  # ── WebChat adapter (HTTP/SSE API for server-to-server integration) ──────────
+  # Exposes POST /message and GET /events?sessionId=X on WEBCHAT_PORT.
+  # Awish API server uses: http://openclaw-svc.awish.svc.cluster.local:4097
+  # NOTE: keep WEBCHAT_PORT != 4097 only if AGENT_PROVIDER=opencode (port conflict).
+  WEBCHAT_ENABLED: "true"
+  WEBCHAT_PORT: "4097"
+
+  # ── Telegram ─────────────────────────────────────────────────────────────────
+  # Comma-separated Telegram user IDs, or * for all
+  TELEGRAM_ALLOWED_DMS: "*"
+  TELEGRAM_ALLOWED_GROUPS: ""
+
+  # ── Web Chat API (awish.ai/chat integration) ─────────────────────────────────
+  # Must match AI_ENGINE_API_KEY in api-server k8s config
+  CHAT_API_KEY: "AwishEngineSecretKey2026"
+
+  # ── WhatsApp ──────────────────────────────────────────────────────────────────
+  WHATSAPP_ALLOWED_DMS: ""
+  WHATSAPP_ALLOWED_GROUPS: ""

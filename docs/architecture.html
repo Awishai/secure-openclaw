@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure OpenClaw — Mimari Diyagramı</title>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0f1117;
+      color: #e2e8f0;
+      min-height: 100vh;
+    }
+    header {
+      padding: 24px 40px 16px;
+      border-bottom: 1px solid #1e2535;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    header h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+    header span {
+      font-size: 0.8rem;
+      background: #1e3a5f;
+      color: #60a5fa;
+      padding: 2px 10px;
+      border-radius: 999px;
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      padding: 16px 40px 0;
+      border-bottom: 1px solid #1e2535;
+    }
+    .tab {
+      padding: 8px 20px;
+      border-radius: 6px 6px 0 0;
+      cursor: pointer;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+      transition: all .15s;
+    }
+    .tab.active {
+      color: #f1f5f9;
+      background: #1e2535;
+      border-color: #2d3748;
+    }
+    .tab:hover:not(.active) { color: #cbd5e1; }
+    .panel { display: none; padding: 32px 40px; }
+    .panel.active { display: block; }
+
+    /* Diagram panels */
+    .diagram-wrap {
+      background: #161b27;
+      border: 1px solid #2d3748;
+      border-radius: 12px;
+      padding: 32px;
+      overflow-x: auto;
+    }
+    .diagram-wrap .mermaid {
+      display: flex;
+      justify-content: center;
+    }
+
+    /* Legend table */
+    .legend {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .legend-item {
+      background: #161b27;
+      border: 1px solid #2d3748;
+      border-radius: 8px;
+      padding: 14px 18px;
+    }
+    .legend-item h4 {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #60a5fa;
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: .04em;
+    }
+    .legend-item p {
+      font-size: 0.82rem;
+      color: #94a3b8;
+      line-height: 1.5;
+    }
+    .legend-item code {
+      font-size: 0.78rem;
+      background: #1e2535;
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #a5b4fc;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div style="font-size:1.6rem">🐾</div>
+    <h1>Secure OpenClaw</h1>
+    <span>v1.0.0</span>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="show('overview',this)">Genel Bakış</button>
+    <button class="tab" onclick="show('flow',this)">Mesaj Akışı</button>
+    <button class="tab" onclick="show('agent',this)">Agent Katmanı</button>
+  </div>
+
+  <!-- TAB 1: Overview -->
+  <div id="overview" class="panel active">
+    <div class="diagram-wrap">
+      <div class="mermaid">
+flowchart TB
+    subgraph MSG["📱 Messaging Platforms"]
+        TG([Telegram])
+        WA([WhatsApp])
+        SG([Signal])
+        IM([iMessage])
+    end
+
+    subgraph ADP["adapters/"]
+        direction TB
+        TA[TelegramAdapter]
+        WA2[WhatsAppAdapter]
+        SA[SignalAdapter]
+        IMA[iMessageAdapter]
+        BASE[[BaseAdapter]]
+        TA & WA2 & SA & IMA --> BASE
+    end
+
+    subgraph CORE["🧠 Core — gateway.js"]
+        GW{Gateway}
+        CMD[CommandHandler]
+        SM[(SessionManager\nJSONL Transcripts)]
+    end
+
+    subgraph AGENT["🤖 Agent Layer"]
+        AR[[AgentRunner\nPer-Session Queue]]
+        CA[ClaudeAgent]
+        MM[(MemoryManager\nMEMORY.md + daily logs)]
+        AR --> CA
+        CA --> MM
+    end
+
+    subgraph PROV["providers/"]
+        PR_C[Claude\nAnthropic SDK]
+        PR_B[Bedrock\nAWS]
+        PR_O[OpenCode]
+    end
+
+    subgraph TOOLS["🔧 MCP Tools"]
+        T_CR[cron.js]
+        T_GW[gateway.js]
+        T_AS[applescript.js]
+        T_TR[triggers.js]
+    end
+
+    subgraph EXT["☁️ External"]
+        COMP[[Composio\nMCP + Triggers]]
+        ANT([Anthropic API])
+        BED([AWS Bedrock])
+    end
+
+    TG --> TA
+    WA --> WA2
+    SG --> SA
+    IM --> IMA
+
+    BASE --> GW
+    GW --> CMD & SM & AR
+    CA --> PR_C & PR_B & PR_O
+    CA --> T_CR & T_GW & T_AS & T_TR
+    T_TR --> COMP
+    GW -->|MCP Session| COMP
+    PR_C --> ANT
+    PR_B --> BED
+
+    style MSG fill:#1a2744,stroke:#3b82f6,color:#93c5fd
+    style ADP fill:#1a1f2e,stroke:#4b5563
+    style CORE fill:#1c2433,stroke:#6366f1,color:#a5b4fc
+    style AGENT fill:#1a2230,stroke:#10b981,color:#6ee7b7
+    style PROV fill:#1f1a2e,stroke:#8b5cf6,color:#c4b5fd
+    style TOOLS fill:#1f2a1a,stroke:#84cc16,color:#bef264
+    style EXT fill:#2a1a1a,stroke:#ef4444,color:#fca5a5
+      </div>
+    </div>
+
+    <div class="legend">
+      <div class="legend-item">
+        <h4>📱 Adapters</h4>
+        <p><code>adapters/*.js</code><br/>Telegram, WhatsApp, Signal, iMessage protokollerini normalize eder. Hepsi BaseAdapter'dan türer.</p>
+      </div>
+      <div class="legend-item">
+        <h4>🧠 Gateway</h4>
+        <p><code>gateway.js</code><br/>Ana orkestratör. OAuth polling, Composio MCP session, kuyruk ve cron izleme.</p>
+      </div>
+      <div class="legend-item">
+        <h4>🤖 AgentRunner</h4>
+        <p><code>agent/runner.js</code><br/>Oturum başına FIFO kuyruğu. EventEmitter ile agent olaylarını Gateway'e iletir.</p>
+      </div>
+      <div class="legend-item">
+        <h4>💬 ClaudeAgent</h4>
+        <p><code>agent/claude-agent.js</code><br/>Sistem prompt oluşturur, MCP araçlarını ve provider'ı birleştirir.</p>
+      </div>
+      <div class="legend-item">
+        <h4>⚡ Providers</h4>
+        <p><code>providers/</code><br/>Anthropic (claude), AWS Bedrock, OpenCode arasında seçim. Instance cache destekler.</p>
+      </div>
+      <div class="legend-item">
+        <h4>🔧 MCP Tools</h4>
+        <p><code>tools/</code><br/>Cron scheduler, Gateway kontrol, AppleScript, Composio trigger MCP sunucuları.</p>
+      </div>
+      <div class="legend-item">
+        <h4>💾 SessionManager</h4>
+        <p><code>sessions/manager.js</code><br/>In-memory oturum haritası + <code>transcripts/</code> klasöründe JSONL geçmiş.</p>
+      </div>
+      <div class="legend-item">
+        <h4>🧩 MemoryManager</h4>
+        <p><code>memory/manager.js</code><br/><code>MEMORY.md</code> (uzun vadeli) ve <code>memory/YYYY-MM-DD.md</code> günlük loglar.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 2: Message Flow -->
+  <div id="flow" class="panel">
+    <div class="diagram-wrap">
+      <div class="mermaid">
+sequenceDiagram
+    participant U as 👤 Kullanıcı
+    participant A as Adapter
+    participant GW as Gateway
+    participant SM as SessionManager
+    participant AR as AgentRunner
+    participant CA as ClaudeAgent
+    participant PR as Provider (Claude/Bedrock)
+    participant MC as Composio MCP
+
+    U->>A: Mesaj gönderir
+    A->>GW: onMessage(chatId, text)
+    GW->>GW: Komut mu? (/start, /help...)
+    alt Komut
+        GW->>GW: CommandHandler.handle()
+        GW-->>A: Yanıt
+    else Normal mesaj
+        GW->>SM: getSession(sessionKey)
+        SM-->>GW: session { transcript }
+        GW->>AR: enqueueRun(session, message, mcpServers)
+        AR->>AR: FIFO Kuyruğa ekle
+        AR->>CA: run(prompt, session, mcpServers)
+        CA->>CA: buildSystemPrompt() + MemoryManager
+        CA->>PR: stream(messages, tools)
+        PR-->>CA: token chunks
+        loop Tool calls
+            CA->>MC: tool_call (Composio MCP)
+            MC-->>CA: tool_result
+        end
+        CA-->>AR: run:complete
+        AR-->>GW: agent:text events
+        GW-->>A: sendMessage(text)
+        A-->>U: Yanıt
+    end
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: Agent Layer -->
+  <div id="agent" class="panel">
+    <div class="diagram-wrap">
+      <div class="mermaid">
+flowchart TB
+    CA["ClaudeAgent\nagent/claude-agent.js"]
+    MM["MemoryManager\nmemory/manager.js"]
+
+    CA --> MM
+
+    CA -->|"MCP araclari"| CR["cron.js\nScheduler"]
+    CA -->|"MCP araclari"| GWMCP["gateway.js\nsendMessage"]
+    CA -->|"MCP araclari"| AS["applescript.js"]
+    CA -->|"MCP araclari"| TR["triggers.js\nComposio Triggers"]
+
+    CA -->|"getProvider"| CL["ClaudeProvider\nAnthropic SDK"]
+    CA -->|"getProvider"| BD["BedrockProvider\nAWS Bedrock SDK"]
+    CA -->|"getProvider"| OC["OpencodeProvider\nOpenCode SDK"]
+
+    TR --> COMP[("Composio\nTriggers + Tools")]
+    CL --> ANT(["Anthropic API"])
+    BD --> AWS(["AWS Bedrock"])
+
+    style CA fill:#1a3a2a,stroke:#10b981,color:#6ee7b7
+    style MM fill:#1a2535,stroke:#3b82f6,color:#93c5fd
+    style CR fill:#1f2a1a,stroke:#84cc16,color:#bef264
+    style GWMCP fill:#1f2a1a,stroke:#84cc16,color:#bef264
+    style AS fill:#1f2a1a,stroke:#84cc16,color:#bef264
+    style TR fill:#1f2a1a,stroke:#84cc16,color:#bef264
+    style CL fill:#1f1a2e,stroke:#8b5cf6,color:#c4b5fd
+    style BD fill:#1f1a2e,stroke:#8b5cf6,color:#c4b5fd
+    style OC fill:#1f1a2e,stroke:#8b5cf6,color:#c4b5fd
+    style COMP fill:#2a1a1a,stroke:#ef4444,color:#fca5a5
+    style ANT fill:#2a1a1a,stroke:#ef4444,color:#fca5a5
+    style AWS fill:#2a1a1a,stroke:#ef4444,color:#fca5a5
+      </div>
+    </div>
+  </div>
+
+  <script>
+    mermaid.initialize({
+      startOnLoad: true,
+      theme: 'dark',
+      themeVariables: {
+        darkMode: true,
+        background: '#161b27',
+        primaryColor: '#1e3a5f',
+        primaryTextColor: '#e2e8f0',
+        primaryBorderColor: '#3b82f6',
+        lineColor: '#4b5563',
+        secondaryColor: '#1f2a1a',
+        tertiaryColor: '#1f1a2e'
+      },
+      flowchart: { curve: 'basis', padding: 20 },
+      sequence: { actorMargin: 60, messageFontSize: 13 }
+    })
+
+    function show(id, btn) {
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'))
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'))
+      document.getElementById(id).classList.add('active')
+      btn.classList.add('active')
+    }
+  </script>
+</body>
+</html>

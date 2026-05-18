@@ -5,7 +5,7 @@ import path from 'path'
 import os from 'os'
 import { EventEmitter } from 'events'
 
-const JOBS_FILE = path.join(os.homedir(), '.secure-openclaw', 'cron-jobs.json')
+const JOBS_FILE = path.join(os.homedir(), 'secure-openclaw', 'cron-jobs.json')
 
 /**
  * Cron scheduler state management
@@ -138,6 +138,23 @@ class CronScheduler extends EventEmitter {
     return { success: true, message: `Cancelled job ${jobId}` }
   }
 
+  /**
+   * Cancel ALL active jobs immediately — clears both timers and the jobs Map.
+   * Also wipes cron-jobs.json so nothing reloads on restart.
+   */
+  cancelAll() {
+    const count = this.jobs.size
+    for (const timer of this.timers.values()) {
+      clearTimeout(timer)
+      clearInterval(timer)
+    }
+    this.timers.clear()
+    this.jobs.clear()
+    this.saveJobs() // writes empty array
+    console.log(`[Cron] ⚠️  cancelAll: stopped ${count} job(s)`)
+    return { success: true, stopped: count }
+  }
+
   scheduleJob(job) {
     if (this.timers.has(job.id)) {
       clearTimeout(this.timers.get(job.id))
@@ -152,13 +169,42 @@ class CronScheduler extends EventEmitter {
         this.executeJob(job)
       }
     } else if (job.type === 'recurring') {
-      this.timers.set(job.id, setInterval(() => this.executeJob(job), job.intervalMs))
+      // On startup, account for time already elapsed since the last run.
+      // If lastRun is recorded, calculate how long until the NEXT tick should fire.
+      // This prevents a full interval delay after a restart.
+      const startDelay = job.lastRun
+        ? Math.max(0, job.lastRun + job.intervalMs - Date.now())
+        : job.intervalMs
+
+      const tick = () => {
+        // Guard: job may have been cancelled between the setTimeout firing and now
+        if (!this.jobs.has(job.id)) return
+        this.executeJob(job)
+        // After the first (potentially shortened) tick, switch to the regular interval
+        this.timers.set(job.id, setInterval(() => {
+          if (!this.jobs.has(job.id)) {
+            clearInterval(this.timers.get(job.id))
+            this.timers.delete(job.id)
+            return
+          }
+          this.executeJob(job)
+        }, job.intervalMs))
+      }
+
+      if (startDelay === 0) {
+        tick()
+      } else {
+        this.timers.set(job.id, setTimeout(tick, startDelay))
+      }
     } else if (job.type === 'cron') {
       this.scheduleCronRun(job)
     }
   }
 
   scheduleCronRun(job) {
+    // Guard: don't re-schedule if the job was cancelled
+    if (!this.jobs.has(job.id)) return
+
     const nextRun = this.getNextCronRun(job.cron)
     if (!nextRun) return
 
@@ -176,23 +222,51 @@ class CronScheduler extends EventEmitter {
       const parts = cronExpr.trim().split(/\s+/)
       if (parts.length !== 5) return null
 
-      const [minute, hour] = parts
-      const now = new Date()
-      const next = new Date(now)
+      const [minuteExpr, hourExpr, , , dowExpr] = parts
 
-      next.setSeconds(0)
-      next.setMilliseconds(0)
-      next.setMinutes(minute === '*' ? now.getMinutes() : parseInt(minute))
-      next.setHours(hour === '*' ? now.getHours() : parseInt(hour))
+      const targetMinute = minuteExpr === '*' ? null : parseInt(minuteExpr)
+      const targetHour   = hourExpr   === '*' ? null : parseInt(hourExpr)
+      const targetDow    = dowExpr    === '*' ? null : parseInt(dowExpr)   // 0=Sun … 6=Sat
 
-      if (next <= now) next.setDate(next.getDate() + 1)
-      return next
+      if (targetMinute !== null && isNaN(targetMinute)) return null
+      if (targetHour   !== null && isNaN(targetHour))   return null
+      if (targetDow    !== null && isNaN(targetDow))     return null
+
+      // Candidate: start from next minute boundary, always strictly after now
+      const candidate = new Date()
+      candidate.setSeconds(0)
+      candidate.setMilliseconds(0)
+      candidate.setMinutes(candidate.getMinutes() + 1)
+
+      // Try up to 8 days so we always find the correct weekday
+      for (let attempt = 0; attempt < 8 * 24 * 60; attempt++) {
+        const min = candidate.getMinutes()
+        const hr  = candidate.getHours()
+        const dow = candidate.getDay()   // 0=Sun … 6=Sat
+
+        const minuteOk = targetMinute === null || min === targetMinute
+        const hourOk   = targetHour   === null || hr  === targetHour
+        const dowOk    = targetDow    === null || dow === targetDow
+
+        if (minuteOk && hourOk && dowOk) return candidate
+
+        // Advance by one minute
+        candidate.setMinutes(candidate.getMinutes() + 1)
+      }
+
+      return null
     } catch {
       return null
     }
   }
 
   executeJob(job) {
+    // Guard: if the job was cancelled between when the timer was set and when it fires, skip.
+    if (!this.jobs.has(job.id)) {
+      console.log(`[Cron] Skipping cancelled job ${job.id}`)
+      return
+    }
+
     console.log(`[Cron] Executing job ${job.id}: ${job.description}`)
     job.lastRun = Date.now()
     job.runCount = (job.runCount || 0) + 1
@@ -369,6 +443,159 @@ export function createCronMcpServer() {
       )
     ]
   })
+}
+
+/**
+ * Local interface for the Bedrock provider (which cannot call in-process SDK servers via HTTP).
+ * Exposes listTools() and callTool() so the Bedrock provider can register and invoke
+ * cron tools without going through any HTTP transport.
+ */
+export const cronLocalInterface = {
+  async listTools() {
+    return [
+      {
+        name: 'schedule_delayed',
+        description: 'Schedule a one-time task after a delay. Use for reminders like "remind me in 30 minutes". Set invoke_agent=true to have the agent process the message and respond.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            message: { type: 'string', description: 'Message to send, or task for the agent if invoke_agent is true' },
+            delay_seconds: { type: 'number', description: 'Delay in seconds before sending' },
+            description: { type: 'string', description: 'Human-readable description of the reminder' },
+            invoke_agent: { type: 'boolean', description: 'If true, the agent will process this message and respond. If false (default), just sends the message.' }
+          },
+          required: ['message', 'delay_seconds']
+        }
+      },
+      {
+        name: 'schedule_recurring',
+        description: 'Schedule a recurring task at regular intervals. Set invoke_agent=true to have the agent process and respond each time.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            message: { type: 'string', description: 'Message to send, or task for the agent if invoke_agent is true' },
+            interval_seconds: { type: 'number', description: 'Interval in seconds between executions' },
+            description: { type: 'string', description: 'Human-readable description' },
+            invoke_agent: { type: 'boolean', description: 'If true, the agent will process this message and respond each time.' }
+          },
+          required: ['message', 'interval_seconds']
+        }
+      },
+      {
+        name: 'schedule_cron',
+        description: 'Schedule a task using cron expression. Format: "minute hour day month weekday". Examples: "0 9 * * *" for 9am daily. Set invoke_agent=true to have the agent process and respond.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            message: { type: 'string', description: 'Message to send, or task for the agent if invoke_agent is true' },
+            cron: { type: 'string', description: 'Cron expression: "minute hour day month weekday"' },
+            description: { type: 'string', description: 'Human-readable description' },
+            invoke_agent: { type: 'boolean', description: 'If true, the agent will process this message and respond each time.' }
+          },
+          required: ['message', 'cron']
+        }
+      },
+      {
+        name: 'list_scheduled',
+        description: 'List all scheduled jobs (reminders, recurring messages, cron jobs).',
+        input_schema: { type: 'object', properties: {} }
+      },
+      {
+        name: 'cancel_scheduled',
+        description: 'Cancel a scheduled job by its ID.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            job_id: { type: 'string', description: 'The job ID to cancel' }
+          },
+          required: ['job_id']
+        }
+      },
+      {
+        name: 'update_cron',
+        description: 'Update an existing cron job schedule or message without deleting and recreating it. Use this instead of cancel+create when user asks to change time. All fields are optional — only provide what needs to change.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            job_id: { type: 'string', description: 'The job ID to update (from list_scheduled)' },
+            cron: { type: 'string', description: 'New cron expression, e.g. "35 9 * * 0" for Sunday 09:35 UTC' },
+            message: { type: 'string', description: 'New message/task text (optional)' },
+            description: { type: 'string', description: 'New human-readable description (optional)' }
+          },
+          required: ['job_id']
+        }
+      }
+    ]
+  },
+
+  async callTool(name, input) {
+    switch (name) {
+      case 'schedule_delayed': {
+        const result = scheduler.scheduleDelayed({
+          platform: currentContext.platform,
+          chatId: currentContext.chatId,
+          sessionKey: currentContext.sessionKey,
+          message: input.message,
+          delaySeconds: input.delay_seconds,
+          description: input.description,
+          invokeAgent: input.invoke_agent
+        })
+        return JSON.stringify(result, null, 2)
+      }
+      case 'schedule_recurring': {
+        const result = scheduler.scheduleRecurring({
+          platform: currentContext.platform,
+          chatId: currentContext.chatId,
+          sessionKey: currentContext.sessionKey,
+          message: input.message,
+          intervalSeconds: input.interval_seconds,
+          description: input.description,
+          invokeAgent: input.invoke_agent
+        })
+        return JSON.stringify(result, null, 2)
+      }
+      case 'schedule_cron': {
+        const result = scheduler.scheduleCron({
+          platform: currentContext.platform,
+          chatId: currentContext.chatId,
+          sessionKey: currentContext.sessionKey,
+          message: input.message,
+          cron: input.cron,
+          description: input.description,
+          invokeAgent: input.invoke_agent
+        })
+        return JSON.stringify(result, null, 2)
+      }
+      case 'list_scheduled': {
+        const jobs = scheduler.list()
+        return jobs.length > 0
+          ? `Scheduled jobs:\n${JSON.stringify(jobs, null, 2)}`
+          : 'No scheduled jobs'
+      }
+      case 'cancel_scheduled': {
+        const result = scheduler.cancel(input.job_id)
+        return JSON.stringify(result, null, 2)
+      }
+      case 'update_cron': {
+        const job = scheduler.jobs.get(input.job_id)
+        if (!job) return JSON.stringify({ success: false, error: `Job not found: ${input.job_id}` })
+        if (input.cron) {
+          // Cancel existing timer
+          const existing = scheduler.timers.get(input.job_id)
+          if (existing) { clearTimeout(existing); scheduler.timers.delete(input.job_id) }
+          job.cron = input.cron
+          // Reschedule with new cron
+          scheduler.scheduleCronRun(job)
+        }
+        if (input.message) job.message = input.message
+        if (input.description) job.description = input.description
+        scheduler.saveJobs()
+        return JSON.stringify({ success: true, job: { id: job.id, cron: job.cron, description: job.description } })
+      }
+      default:
+        throw new Error(`Unknown cron tool: ${name}`)
+    }
+  }
 }
 
 export default { createCronMcpServer, setContext, getScheduler }

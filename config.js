@@ -34,14 +34,21 @@ export default {
     respondToMentionsOnly: true
   },
 
+  webchat: {
+    enabled: process.env.WEBCHAT_ENABLED === 'true',
+    port: parseInt(process.env.WEBCHAT_PORT || '4097', 10),
+    corsOrigin: process.env.WEBCHAT_CORS_ORIGIN || '*',            // e.g. 'https://yoursite.com'
+    secret: process.env.WEBCHAT_SECRET || null                     // optional Bearer token guard
+  },
+
   // Agent configuration
   agent: {
     workspace: '~/secure-openclaw',        // Agent workspace directory
     maxTurns: 100,                // Max tool-use turns per message
     allowedTools: ['Read', 'Write', 'Edit', 'Bash', 'Glob', 'Grep'],
-    provider: 'claude',          // 'claude' or 'opencode'
+    provider: process.env.AGENT_PROVIDER || 'bedrock',  // 'claude', 'opencode' or 'bedrock'
     opencode: {
-      model: 'opencode/gpt-5-nano',
+      model: process.env.OPENCODE_MODEL || 'opencode/big-pickle',
       hostname: '127.0.0.1',
       port: 4097
     }

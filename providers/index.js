@@ -1,10 +1,12 @@
 import { ClaudeProvider } from './claude-provider.js';
 import { OpencodeProvider } from './opencode-provider.js';
+import { BedrockProvider } from './bedrock-provider.js';
 
 // Provider registry
 const providers = {
   claude: ClaudeProvider,
-  opencode: OpencodeProvider
+  opencode: OpencodeProvider,
+  bedrock: BedrockProvider
 };
 
 // Provider instance cache
@@ -22,7 +24,7 @@ export function getProvider(providerName, config = {}) {
   const name = providerName?.toLowerCase() || 'claude';
 
   if (!providers[name]) {
-    throw new Error(`Unknown provider: ${name}. Available providers: ${Object.keys(providers).join(', ')}`);
+    throw new Error(`Unknown provider: ${name}. Available: ${Object.keys(providers).join(', ')}`);
   }
 
   // Check cache

@@ -57,7 +57,7 @@ export class ClaudeProvider extends BaseProvider {
       prompt,
       chatId,
       mcpServers = {},
-      allowedTools = this.defaultAllowedTools,
+      allowedTools,
       maxTurns = this.defaultMaxTurns,
       systemPrompt = null,
       permissionMode = this.permissionMode,
@@ -65,12 +65,18 @@ export class ClaudeProvider extends BaseProvider {
     } = params;
 
     const queryOptions = {
-      allowedTools,
       maxTurns,
       mcpServers,
       permissionMode,
       includePartialMessages: true
     };
+
+    // Only restrict tools when an explicit whitelist is provided.
+    // When allowedTools is undefined (no restriction) all MCP server tools —
+    // including dynamic Composio tools — remain visible to the model.
+    if (allowedTools && allowedTools.length > 0) {
+      queryOptions.allowedTools = allowedTools;
+    }
 
     if (canUseTool) {
       queryOptions.canUseTool = canUseTool;

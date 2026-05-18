@@ -2,35 +2,32 @@ FROM node:20-slim
 
 WORKDIR /app
 
-# System deps: curl for CLI installs, git for agent tools, ca-certificates for HTTPS
+# System deps
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     git \
+    ffmpeg \
+    python3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Install npm dependencies first (best cache layer)
-COPY package*.json ./
-RUN npm install --production
-
-# Install Claude Code CLI via npm (avoids OOM from native installer)
+# Install CLIs globally as root before user creation
 RUN npm install -g @anthropic-ai/claude-code
-
-# Install Opencode CLI
 RUN curl -fsSL https://opencode.ai/install | bash
 
-COPY . .
+# Install npm dependencies as root (stays root-owned — Node.js can still read them)
+COPY package*.json ./
+RUN npm install
 
 # Create non-root user (Claude Code refuses bypassPermissions as root)
-RUN useradd -m -s /bin/bash claw && chown -R claw:claw /app
+# Also grant write access to /app so the gateway can create subdirs (e.g. transcripts) at runtime
+RUN useradd -m -s /bin/bash claw && chown claw:claw /app
 
-# Set up paths and workspace for the non-root user
-ENV PATH="/home/claw/.opencode/bin:/home/claw/.local/bin:${PATH}"
+# Copy only application source as claw (avoids slow chown -R over node_modules)
+COPY --chown=claw:claw . .
+
+ENV PATH="/root/.opencode/bin:/root/.local/bin:${PATH}"
 ENV HOME=/home/claw
-
-# Move opencode CLI to the new user's path
-RUN cp -r /root/.opencode /home/claw/.opencode 2>/dev/null || true && \
-    chown -R claw:claw /home/claw
 
 # Create workspace and Claude config as the non-root user
 USER claw

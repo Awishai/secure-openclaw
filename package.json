@@ -11,10 +11,22 @@
     "start": "node cli.js start",
     "chat": "node cli.js chat",
     "setup": "node cli.js setup",
-    "cli": "node cli.js"
+    "cli": "node cli.js",
+    "check-bedrock": "node scripts/check-bedrock-access.js",
+    "check-bedrock:west": "node scripts/check-bedrock-access.js --region us-west-2",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "simulate": "node scripts/simulate-trigger.mjs"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.9",
+    "vitest": "^2.1.9"
   },
   "dependencies": {
+    "@anthropic-ai/bedrock-sdk": "^0.29.1",
     "@anthropic-ai/claude-agent-sdk": "^0.1.0",
+    "@anthropic-ai/sdk": "^0.92.0",
     "@composio/core": "latest",
     "@opencode-ai/sdk": "latest",
     "@whiskeysockets/baileys": "^6.7.16",

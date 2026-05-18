@@ -1,6 +1,37 @@
 import TelegramBot from 'node-telegram-bot-api'
 import BaseAdapter from './base.js'
 
+const COMPOSIO_LINK_RE = /https:\/\/backend\.composio\.dev\/api\/v3\/sl\/[^\s]+/g
+
+/**
+ * Escape HTML special characters for Telegram HTML parse_mode.
+ */
+function escapeHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+/**
+ * If the text contains Composio permanent short links, return an HTML-formatted
+ * version where each link is replaced with a clickable "İndirmek için tıklayınız"
+ * anchor. Returns null when no Composio links are present (use plain-text mode).
+ */
+function formatComposioLinks(text) {
+  COMPOSIO_LINK_RE.lastIndex = 0
+  if (!COMPOSIO_LINK_RE.test(text)) return null
+  COMPOSIO_LINK_RE.lastIndex = 0
+
+  let html = ''
+  let last = 0
+  let m
+  while ((m = COMPOSIO_LINK_RE.exec(text)) !== null) {
+    html += escapeHtml(text.slice(last, m.index))
+    html += `<a href="${m[0]}">İndirmek için tıklayınız</a>`
+    last = m.index + m[0].length
+  }
+  html += escapeHtml(text.slice(last))
+  return html
+}
+
 /**
  * Telegram adapter using node-telegram-bot-api
  * Supports text and image messages
@@ -47,6 +78,21 @@ export default class TelegramAdapter extends BaseAdapter {
   async sendMessage(chatId, text) {
     if (!this.bot) {
       throw new Error('Telegram not connected')
+    }
+
+    const html = formatComposioLinks(text)
+
+    if (html) {
+      // Contains permanent Composio links — use HTML mode to hide raw URLs
+      if (html.length > 4096) {
+        const chunks = this.splitMessage(html, 4096)
+        for (const chunk of chunks) {
+          await this.bot.sendMessage(chatId, chunk, { parse_mode: 'HTML' })
+        }
+      } else {
+        await this.bot.sendMessage(chatId, html, { parse_mode: 'HTML' })
+      }
+      return
     }
 
     // Telegram has a 4096 character limit per message

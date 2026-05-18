@@ -75,6 +75,47 @@ export default class AgentRunner extends EventEmitter {
   }
 
   /**
+   * Enqueue a background agent run (for cron/trigger automations).
+   * Uses the same per-session queue as enqueueRun so concurrent automations
+   * with different sessionKeys run independently and don't block each other,
+   * while duplicate events for the same automation queue up safely.
+   * Returns the final text response (or null on failure).
+   */
+  async enqueueBackground(sessionKey, message, platform, chatId) {
+    if (!this.queues.has(sessionKey)) {
+      this.queues.set(sessionKey, { items: [], processing: false })
+    }
+
+    const queue = this.queues.get(sessionKey)
+
+    // If there's already an item queued for this session, skip — avoid piling up
+    // duplicate background runs (e.g. rapid trigger fires for the same automation)
+    if (queue.items.length > 0) {
+      console.log(`[Queue] Background run skipped — already queued for ${sessionKey}`)
+      return null
+    }
+
+    return new Promise((resolve) => {
+      const run = {
+        id: `bg_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`,
+        sessionKey,
+        message,
+        adapter: null,  // no adapter — caller handles delivery
+        chatId,
+        image: null,
+        mcpServers: this.mcpServers || {},
+        resolve,
+        reject: resolve.bind(null, null), // resolve null on error, don't throw
+        queuedAt: Date.now(),
+        background: true
+      }
+
+      queue.items.push(run)
+      this.processQueue(sessionKey)
+    })
+  }
+
+  /**
    * Enqueue a run for a session
    */
   async enqueueRun(sessionKey, message, adapter, chatId, image = null) {
@@ -267,8 +308,11 @@ export default class AgentRunner extends EventEmitter {
    * Execute a single agent run with streaming messages
    */
   async executeRun(run) {
-    const { sessionKey, message, adapter, chatId, image, mcpServers } = run
+    const { sessionKey, message, adapter, chatId, image, mcpServers, background } = run
     const platform = this.extractPlatform(sessionKey)
+
+    // Load history BEFORE appending current message (last 30 = 15 turns)
+    const history = this.sessionManager.getTranscript(sessionKey, 30)
 
     // Record user message in transcript
     this.sessionManager.appendTranscript(sessionKey, {
@@ -277,13 +321,24 @@ export default class AgentRunner extends EventEmitter {
       hasImage: !!image
     })
 
-    // Create canUseTool callback for messaging platforms
-    const canUseTool = this.createMessagingCanUseTool(adapter, chatId)
+    // Create canUseTool callback for messaging platforms (not for background runs)
+    const canUseTool = background ? undefined : this.createMessagingCanUseTool(adapter, chatId)
 
     try {
       let currentText = ''
       let fullText = ''
 
+      // Show typing indicator at start (only for interactive runs)
+      if (adapter?.sendTyping) {
+        adapter.sendTyping(chatId).catch(() => {})
+      }
+
+      // Keep typing indicator alive during long operations
+      const typingInterval = adapter ? setInterval(() => {
+        if (adapter.sendTyping) adapter.sendTyping(chatId).catch(() => {})
+      }, 4000) : null
+
+      try {
       for await (const chunk of this.agent.run({
         message,
         sessionKey,
@@ -291,24 +346,35 @@ export default class AgentRunner extends EventEmitter {
         chatId,
         image,
         mcpServers,
-        canUseTool
+        canUseTool,
+        history
       })) {
+        console.log(`[Runner] chunk type=${chunk.type}`, chunk.type === 'text' ? `len=${chunk.content?.length}` : chunk.type === 'error' ? `err=${JSON.stringify(chunk.error)}` : '')
+        // Surface errors immediately rather than returning empty text
+        if (chunk.type === 'error') {
+          throw new Error(typeof chunk.error === 'string' ? chunk.error : JSON.stringify(chunk.error))
+        }
         // Accumulate text
         if (chunk.type === 'text') {
           currentText += chunk.content
           fullText += chunk.content
         }
 
-        // Tool called - send accumulated text first
-        if (chunk.type === 'tool_use' && currentText.trim()) {
+        // Tool called - send accumulated text first (only in interactive mode)
+        if ((chunk.type === 'tool_use' || chunk.type === 'tool') && currentText.trim() && adapter) {
           await adapter.sendMessage(chatId, currentText.trim())
           currentText = ''
+          // Resume typing indicator after sending
+          if (adapter.sendTyping) adapter.sendTyping(chatId).catch(() => {})
         }
 
-        // Done - send any remaining text
-        if (chunk.type === 'done' && currentText.trim()) {
+        // Done - send any remaining text (only in interactive mode)
+        if (chunk.type === 'done' && currentText.trim() && adapter) {
           await adapter.sendMessage(chatId, currentText.trim())
         }
+      }
+      } finally {
+        if (typingInterval) clearInterval(typingInterval)
       }
 
       // Record full response in transcript

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Asistan</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:         #0f0f11;
+      --surface:    #1a1a1f;
+      --border:     #2a2a32;
+      --accent:     #6c63ff;
+      --accent-dim: #4a44b5;
+      --text:       #e8e8f0;
+      --text-muted: #888;
+      --bubble-user:#6c63ff;
+      --bubble-bot: #1f1f28;
+      --radius:     14px;
+      --font:       'Segoe UI', system-ui, -apple-system, sans-serif;
+    }
+
+    html, body { height: 100%; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent), #a78bfa);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+
+    header h1 {
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: #4ade80;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+    .status-dot.offline { background: #888; }
+
+    /* ── Messages ── */
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scroll-behavior: smooth;
+    }
+
+    #messages::-webkit-scrollbar { width: 4px; }
+    #messages::-webkit-scrollbar-track { background: transparent; }
+    #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+    .msg {
+      max-width: 85%;
+      padding: 10px 14px;
+      border-radius: var(--radius);
+      font-size: 14px;
+      line-height: 1.55;
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--bubble-user);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--bubble-bot);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .msg.system {
+      align-self: center;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 12px;
+      border: none;
+      padding: 4px 8px;
+    }
+
+    /* ── Typing indicator ── */
+    .typing-indicator {
+      align-self: flex-start;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      padding: 12px 16px;
+      background: var(--bubble-bot);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      border-bottom-left-radius: 4px;
+    }
+
+    .typing-indicator span {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      animation: bounce 1.2s ease-in-out infinite;
+    }
+    .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+    .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+
+    @keyframes bounce {
+      0%, 60%, 100% { transform: translateY(0); }
+      30%            { transform: translateY(-6px); }
+    }
+
+    /* ── Input area ── */
+    footer {
+      padding: 12px 14px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+    }
+
+    #input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 10px 16px;
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 14px;
+      resize: none;
+      outline: none;
+      max-height: 120px;
+      overflow-y: auto;
+      transition: border-color 0.15s;
+      line-height: 1.5;
+    }
+
+    #input:focus { border-color: var(--accent); }
+    #input::placeholder { color: var(--text-muted); }
+
+    #sendBtn {
+      width: 42px; height: 42px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      border: none;
+      background: var(--accent);
+      color: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, transform 0.1s;
+    }
+
+    #sendBtn:hover  { background: var(--accent-dim); }
+    #sendBtn:active { transform: scale(0.93); }
+    #sendBtn:disabled { background: var(--border); cursor: not-allowed; }
+
+    #sendBtn svg { width: 18px; height: 18px; fill: currentColor; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="avatar">🤖</div>
+  <h1>AI Asistan</h1>
+  <div class="status-dot offline" id="statusDot"></div>
+</header>
+
+<div id="messages">
+  <div class="msg system">Bağlanıyor…</div>
+</div>
+
+<footer>
+  <div class="input-row">
+    <textarea id="input" rows="1" placeholder="Mesajınızı yazın…" disabled></textarea>
+    <button id="sendBtn" disabled>
+      <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+    </button>
+  </div>
+</footer>
+
+<script>
+  // ── Session ──────────────────────────────────────────────────────────────────
+  let sessionId = sessionStorage.getItem('chat_session_id')
+  if (!sessionId) {
+    sessionId = crypto.randomUUID()
+    sessionStorage.setItem('chat_session_id', sessionId)
+  }
+
+  // Base URL: same origin as this page is served from
+  const BASE = window.location.origin
+
+  // ── DOM refs ─────────────────────────────────────────────────────────────────
+  const messagesEl = document.getElementById('messages')
+  const inputEl    = document.getElementById('input')
+  const sendBtn    = document.getElementById('sendBtn')
+  const statusDot  = document.getElementById('statusDot')
+
+  let typingEl = null
+  let reconnectTimer = null
+  let reconnectDelay = 1000
+
+  // ── UI helpers ───────────────────────────────────────────────────────────────
+  function addMsg(role, text) {
+    const el = document.createElement('div')
+    el.className = `msg ${role}`
+    el.textContent = text
+    messagesEl.appendChild(el)
+    messagesEl.scrollTop = messagesEl.scrollHeight
+    return el
+  }
+
+  function setStatus(connected) {
+    statusDot.className = 'status-dot' + (connected ? '' : ' offline')
+    inputEl.disabled  = !connected
+    sendBtn.disabled  = !connected
+    if (connected) inputEl.focus()
+  }
+
+  function showTyping() {
+    if (typingEl) return
+    typingEl = document.createElement('div')
+    typingEl.className = 'typing-indicator'
+    typingEl.innerHTML = '<span></span><span></span><span></span>'
+    messagesEl.appendChild(typingEl)
+    messagesEl.scrollTop = messagesEl.scrollHeight
+  }
+
+  function hideTyping() {
+    if (typingEl) { typingEl.remove(); typingEl = null }
+  }
+
+  function clearSystemMsgs() {
+    for (const el of messagesEl.querySelectorAll('.msg.system')) el.remove()
+  }
+
+  // ── SSE connection ───────────────────────────────────────────────────────────
+  function connect() {
+    const es = new EventSource(`${BASE}/events?sessionId=${encodeURIComponent(sessionId)}`)
+
+    es.addEventListener('open', () => {
+      clearSystemMsgs()
+      setStatus(true)
+      reconnectDelay = 1000
+    })
+
+    es.addEventListener('message', (e) => {
+      try {
+        const { text } = JSON.parse(e.data)
+        hideTyping()
+        addMsg('bot', text)
+      } catch { /* ignore malformed */ }
+    })
+
+    es.addEventListener('error', () => {
+      es.close()
+      setStatus(false)
+      hideTyping()
+      addMsg('system', 'Bağlantı kesildi. Yeniden bağlanılıyor…')
+
+      clearTimeout(reconnectTimer)
+      reconnectTimer = setTimeout(() => {
+        reconnectDelay = Math.min(reconnectDelay * 2, 16000)
+        connect()
+      }, reconnectDelay)
+    })
+  }
+
+  connect()
+
+  // ── Send message ─────────────────────────────────────────────────────────────
+  async function send() {
+    const text = inputEl.value.trim()
+    if (!text || sendBtn.disabled) return
+
+    inputEl.value = ''
+    inputEl.style.height = ''
+    addMsg('user', text)
+    showTyping()
+
+    try {
+      const r = await fetch(`${BASE}/message`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, text })
+      })
+      if (!r.ok) {
+        hideTyping()
+        addMsg('system', 'Mesaj gönderilemedi.')
+      }
+    } catch {
+      hideTyping()
+      addMsg('system', 'Ağ hatası.')
+    }
+  }
+
+  sendBtn.addEventListener('click', send)
+
+  inputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  })
+
+  // Auto-grow textarea
+  inputEl.addEventListener('input', () => {
+    inputEl.style.height = 'auto'
+    inputEl.style.height = Math.min(inputEl.scrollHeight, 120) + 'px'
+  })
+</script>
+</body>
+</html>

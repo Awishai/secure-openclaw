@@ -177,3 +177,142 @@ export function createGatewayMcpServer() {
     ]
   })
 }
+
+/**
+ * Local interface for the Bedrock provider (which cannot call in-process SDK servers via HTTP).
+ * Exposes listTools() and callTool() so the Bedrock provider can register and invoke
+ * gateway tools without going through any HTTP transport.
+ */
+export const gatewayLocalInterface = {
+  async listTools() {
+    return [
+      {
+        name: 'send_message',
+        description: 'Send a message to a specific chat on any connected platform. Use this to proactively message users or send to different chats.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            platform: { type: 'string', enum: ['whatsapp', 'imessage', 'telegram', 'signal'], description: 'The messaging platform' },
+            chat_id: { type: 'string', description: 'The chat ID to send to' },
+            message: { type: 'string', description: 'The message text to send' }
+          },
+          required: ['platform', 'chat_id', 'message']
+        }
+      },
+      {
+        name: 'list_platforms',
+        description: 'List all connected messaging platforms and their status',
+        input_schema: { type: 'object', properties: {} }
+      },
+      {
+        name: 'get_queue_status',
+        description: 'Get the current queue status for all sessions or a specific session',
+        input_schema: {
+          type: 'object',
+          properties: {
+            session_key: { type: 'string', description: 'Optional session key to check specific session' }
+          }
+        }
+      },
+      {
+        name: 'get_current_context',
+        description: 'Get information about the current conversation context (platform, chat, session)',
+        input_schema: { type: 'object', properties: {} }
+      },
+      {
+        name: 'list_sessions',
+        description: 'List all active sessions with their last activity time',
+        input_schema: { type: 'object', properties: {} }
+      },
+      {
+        name: 'broadcast_message',
+        description: 'Send a message to multiple chats across platforms. Use with caution.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            targets: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  platform: { type: 'string', enum: ['whatsapp', 'imessage', 'telegram', 'signal'] },
+                  chat_id: { type: 'string' }
+                }
+              },
+              description: 'Array of targets to send to'
+            },
+            message: { type: 'string', description: 'The message to broadcast' }
+          },
+          required: ['targets', 'message']
+        }
+      }
+    ]
+  },
+
+  async callTool(name, input) {
+    switch (name) {
+      case 'send_message': {
+        const { gateway } = gatewayContext
+        if (!gateway) return JSON.stringify({ success: false, error: 'Gateway not available' })
+        const adapter = gateway.adapters.get(input.platform)
+        if (!adapter) return JSON.stringify({ success: false, error: `Platform ${input.platform} not connected` })
+        try {
+          await adapter.sendMessage(input.chat_id, input.message)
+          return JSON.stringify({ success: true, platform: input.platform, chat_id: input.chat_id, message_length: input.message.length })
+        } catch (err) {
+          return JSON.stringify({ success: false, error: err.message })
+        }
+      }
+      case 'list_platforms': {
+        const { gateway } = gatewayContext
+        if (!gateway) return JSON.stringify({ success: false, error: 'Gateway not available' })
+        const platforms = []
+        for (const [name, adapter] of gateway.adapters) {
+          platforms.push({ name, connected: !!adapter.sock || !!adapter.bot || !!adapter.process })
+        }
+        return JSON.stringify({ success: true, platforms })
+      }
+      case 'get_queue_status': {
+        const { gateway } = gatewayContext
+        if (!gateway) return JSON.stringify({ success: false, error: 'Gateway not available' })
+        if (input.session_key) {
+          const status = gateway.agentRunner.getQueueStatus(input.session_key)
+          return JSON.stringify({ success: true, session: input.session_key, ...status })
+        }
+        return JSON.stringify({ success: true, ...gateway.agentRunner.getGlobalStats() })
+      }
+      case 'get_current_context': {
+        const { currentPlatform, currentChatId, currentSessionKey } = gatewayContext
+        return JSON.stringify({ success: true, platform: currentPlatform, chat_id: currentChatId, session_key: currentSessionKey })
+      }
+      case 'list_sessions': {
+        const { gateway } = gatewayContext
+        if (!gateway) return JSON.stringify({ success: false, error: 'Gateway not available' })
+        const sessions = []
+        for (const [key, data] of gateway.agentRunner.agent.sessions) {
+          sessions.push({ key, message_count: data.messageCount, last_activity: new Date(data.lastActivity).toISOString(), created: new Date(data.createdAt).toISOString() })
+        }
+        return JSON.stringify({ success: true, sessions, count: sessions.length })
+      }
+      case 'broadcast_message': {
+        const { gateway } = gatewayContext
+        if (!gateway) return JSON.stringify({ success: false, error: 'Gateway not available' })
+        const results = []
+        for (const target of (input.targets || [])) {
+          const adapter = gateway.adapters.get(target.platform)
+          if (!adapter) { results.push({ ...target, success: false, error: 'Platform not connected' }); continue }
+          try {
+            await adapter.sendMessage(target.chat_id, input.message)
+            results.push({ ...target, success: true })
+          } catch (err) {
+            results.push({ ...target, success: false, error: err.message })
+          }
+        }
+        const successful = results.filter(r => r.success).length
+        return JSON.stringify({ success: true, sent: successful, failed: results.length - successful, results })
+      }
+      default:
+        throw new Error(`Unknown gateway tool: ${name}`)
+    }
+  }
+}

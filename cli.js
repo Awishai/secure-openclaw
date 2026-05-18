@@ -66,9 +66,43 @@ async function printHeader() {
   console.log('')
 }
 
-async function getConfiguredProvider() {
+const ENV_PATH = path.join(__dirname, '.env')
+
+function readEnvValue(key) {
   try {
-    // Read directly from file to get current value (import() caches modules)
+    const lines = readFileSync(ENV_PATH, 'utf-8').split('\n')
+    for (const line of lines) {
+      const t = line.trim()
+      if (t.startsWith('#') || !t.includes('=')) continue
+      const eqIdx = t.indexOf('=')
+      if (t.slice(0, eqIdx).trim() === key) return t.slice(eqIdx + 1).trim()
+    }
+  } catch {}
+  return null
+}
+
+function writeEnvValue(key, value) {
+  try {
+    let content = existsSync(ENV_PATH) ? readFileSync(ENV_PATH, 'utf-8') : ''
+    const re = new RegExp(`^(${key}=).*$`, 'm')
+    if (re.test(content)) {
+      content = content.replace(re, `$1${value}`)
+    } else {
+      content += `\n${key}=${value}\n`
+    }
+    writeFileSync(ENV_PATH, content)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function getConfiguredProvider() {
+  // 1) .env dosyasından oku (en güncel kaynak)
+  const envProvider = readEnvValue('AGENT_PROVIDER')
+  if (envProvider) return envProvider
+  // 2) config.js'teki literal değere bak
+  try {
     const content = readFileSync(CONFIG_PATH, 'utf-8')
     const match = content.match(/provider:\s*'([^']*)'/)
     return match ? match[1] : 'claude'
@@ -137,16 +171,17 @@ async function changeProvider() {
   print(`  Current: ${currentProvider}\n`, colors.dim)
 
   const providerLines = [
-    [colors.red, '  1) Claude Agent SDK'],
-    [colors.green, '  2) Opencode'],
-    [colors.dim, ''],
+    [colors.red,    '  1) Claude Agent SDK'],
+    [colors.green,  '  2) Opencode'],
+    [colors.yellow, '  3) Amazon Bedrock  (AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY required)'],
+    [colors.dim,    ''],
   ]
   for (const [color, text] of providerLines) {
     print(text, color)
     await sleep(40)
   }
 
-  const choice = await prompt('Enter choice (1-2): ')
+  const choice = await prompt('Enter choice (1-3): ')
   let newProvider
   switch (choice.trim()) {
     case '1':
@@ -154,6 +189,9 @@ async function changeProvider() {
       break
     case '2':
       newProvider = 'opencode'
+      break
+    case '3':
+      newProvider = 'bedrock'
       break
     default:
       print('\nNo change.\n', colors.dim)
@@ -164,17 +202,12 @@ async function changeProvider() {
   if (newProvider === currentProvider) {
     print(`\nAlready using ${newProvider}.\n`, colors.dim)
   } else {
-    // Update config file
-    try {
-      let content = readFileSync(CONFIG_PATH, 'utf-8')
-      content = content.replace(
-        /provider:\s*'[^']*'/,
-        `provider: '${newProvider}'`
-      )
-      writeFileSync(CONFIG_PATH, content)
+    // .env dosyasında AGENT_PROVIDER'u güncelle
+    const ok = writeEnvValue('AGENT_PROVIDER', newProvider)
+    if (ok) {
       print(`\n✅ Provider changed to: ${newProvider}\n`, colors.green)
-    } catch (err) {
-      print('\nFailed to update config: ' + err.message, colors.red)
+    } else {
+      print('\nFailed to update .env', colors.red)
     }
   }
 
