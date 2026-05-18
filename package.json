@@ -21,7 +21,8 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^2.1.9",
-    "vitest": "^2.1.9"
+    "vitest": "^2.1.9",
+    "yaml": "^2.7.0"
   },
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^0.29.1",
