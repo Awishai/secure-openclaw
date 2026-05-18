@@ -29,6 +29,10 @@ COPY --chown=claw:claw . .
 ENV PATH="/root/.opencode/bin:/root/.local/bin:${PATH}"
 ENV HOME=/home/claw
 
+# Git commit SHA — injected by CI/CD at build time
+ARG GIT_SHA=dev
+ENV GIT_SHA=${GIT_SHA}
+
 # Create workspace and Claude config as the non-root user
 USER claw
 RUN mkdir -p /home/claw/secure-openclaw/memory && \

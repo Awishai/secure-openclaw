@@ -994,6 +994,18 @@ class Gateway {
         return
       }
 
+      // Version endpoint
+      if (req.url === '/version') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({
+          version: '2.0.0',
+          build: process.env.GIT_SHA || 'dev',
+          repo: 'awish-composio-secureclaw-v2',
+          features: ['webchat', 'bedrock', 'persistent-sse', 'automations']
+        }))
+        return
+      }
+
       // Health check / status
       res.writeHead(200, { 'Content-Type': 'application/json' })
       const adaptersStatus = {}

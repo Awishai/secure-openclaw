@@ -92,6 +92,8 @@ jobs:
           context: .
           push: true
           provenance: false
+          build-args: |
+            GIT_SHA=${{ github.sha }}
           tags: |
             ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.IMAGE_TAG }}
             ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:latest
