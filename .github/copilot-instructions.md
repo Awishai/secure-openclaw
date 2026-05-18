@@ -329,5 +329,106 @@ The agent must answer **YES** to all of these, in writing, in the PR description
 
 ---
 
+## 🚦 Pipeline-Safe Push Workflow (mandatory for every push to `main`)
+
+> This section was added 18 May 2026 after three consecutive broken pushes
+> caused by an unsupervised merge. **The agent must follow this checklist
+> verbatim** before letting any commit reach `origin/main`.
+
+### Repo facts the agent must remember
+
+- **Production cluster:** `awish-automation-prod` (EKS) in `us-east-1`, account `132334511886`.
+- **Live URL:** `https://api.awish.ai/health` must return **HTTP 200** at all times.
+- **CI workflow:** `.github/workflows/ci.yml` runs three jobs in this order — `unit tests` → `phase tests (structural)` → `docker build (no push)`.
+- **CD workflow:** `.github/workflows/cd.yml` is `workflow_run`-triggered by CI and **only fires on green CI on `main`**. It builds an ECR image tagged with the commit SHA, runs `kubectl set image`, then smoke-tests the live endpoint.
+- **Branch protection:** **NOT enforceable** (GitHub Free + private). Discipline is the only guard. CD will refuse to deploy if CI is red, but a kept-red `main` blocks everyone.
+- **CRITICAL files that break the pipeline if mis-edited:**
+  - [`package.json`](../package.json) — must keep the `test:phases` script and the `yaml` devDependency.
+  - [`package-lock.json`](../package-lock.json) — must stay byte-identical-in-sync with `package.json` (`npm ci` enforces this).
+  - [`.nvmrc`](../.nvmrc) — pins Node version used by the runner.
+  - [`tests/phases/helpers.js`](../tests/phases/helpers.js) — imports `yaml` and `kubeconform`. Don't move it.
+  - [`infra/phase3-k8s/*.yaml`](../infra/phase3-k8s) — validated by kubeconform; schema-broken YAML fails CI.
+
+### Pre-push checklist (run locally — no exceptions)
+
+The agent must execute all four commands and **show the output to the user**
+before running `git push`. If any fails, **STOP** and fix before pushing.
+
+```powershell
+# 1. Lock file is in sync — catches "added a dep without updating lock"
+npm ci --dry-run
+
+# 2. Phase tests pass — catches missing scripts, broken manifests, schema drift
+npm run test:phases
+
+# 3. Unit tests pass — catches behavioural regressions
+npm test
+
+# 4. Branch is rebased on origin/main — catches "you'll fast-forward over someone's commit"
+git fetch origin main; git status -sb
+```
+
+Expected outputs (the agent must verify these literally):
+- (1) prints `up to date` or `added 0 packages`, exit 0.
+- (2) prints `Test Files  7 passed`, exit 0.
+- (3) prints all unit tests passed, exit 0.
+- (4) shows `## main...origin/main` with no `[behind ...]` indicator.
+
+### Push rules
+
+- ✅ **Use `git pull --rebase origin main` before pushing**, never plain `git pull`.
+  A merge commit on `main` makes archaeology painful and is the exact mechanism
+  that silently dropped scripts on 18 May 2026.
+- ✅ **Prefer feature branches + PRs** even though branch protection isn't enforced.
+  Open a PR, wait for CI green, then merge with **"Squash and merge"**.
+- ✅ **Push once per logical change.** Don't push three rapid commits "to see
+  if CI passes" — each push burns ~2 minutes of pipeline time and pollutes
+  history.
+- ❌ **Never force-push to `main`** (`git push --force` or `--force-with-lease`).
+- ❌ **Never resolve merge conflicts with "ours" / "theirs" blindly.** Read the
+  diff. The 18 May incident happened because a `prefer local` strategy silently
+  removed four npm scripts.
+- ❌ **Never edit `package-lock.json` by hand.** Regenerate with
+  `npm install --package-lock-only`.
+- ❌ **Never delete the `test:phases` script, the `yaml` devDependency, or any
+  file under `infra/phase3-k8s/`** without first updating the corresponding test.
+
+### Merge-conflict procedure
+
+If `git pull --rebase` reports a conflict in `package.json` or `package-lock.json`:
+
+1. **Abort first**, look around: `git rebase --abort`.
+2. Run `git log origin/main --oneline -10` to see what the other side did.
+3. If the other commit already does what your fix would do (idempotent), drop
+   your local commit: `git reset --hard origin/main`.
+4. Otherwise re-apply: `git pull --rebase origin main`, edit conflicts by hand
+   reading **both sides**, run the pre-push checklist again, then push.
+
+### What to do when CI fails on `main`
+
+1. **Don't panic — production is fine.** CD won't deploy a red CI build, so
+   `api.awish.ai` keeps serving the last green image.
+2. Run `gh run view <run-id> --repo Awishai/awish-composio-secureclaw-v2 --log-failed | Select -Last 50`
+   to see the actual error.
+3. The two most common failure patterns from history:
+   - `Missing script: "X"` → someone removed a script from [`package.json`](../package.json). Restore it.
+   - `Missing: <pkg>@<ver> from lock file` → [`package-lock.json`](../package-lock.json) is stale. Run `npm install --package-lock-only`, commit both files.
+4. Fix locally, run the **full** pre-push checklist, then push the smallest
+   possible repair commit. Don't try to fix forward with three separate pushes;
+   the user will lose patience (and rightly so).
+
+### When the agent must refuse to push
+
+The agent must **stop and ask the user** instead of pushing when:
+
+- [`tests/`](../tests) directory has any files with `.only` / `.skip` left in.
+- [`package.json`](../package.json) lost any of: `test`, `test:phases`, `yaml` devDep, or the `start` script.
+- [`infra/phase3-k8s/06-deployment.yaml`](../infra/phase3-k8s/06-deployment.yaml)'s container `image:` line was changed by hand. The CD pipeline owns that field via `kubectl set image`. Hand edits create drift.
+- More than 400 lines of production code changed in one commit.
+- `.github/workflows/*.yml` was modified — workflow changes need a dry-run
+  via `act` or a sacrificial branch, not a direct push to `main`.
+
+---
+
 **These instructions override all generic best-practice defaults.**
-Last updated: 30 April 2026 — v1.0
+Last updated: 18 May 2026 — v1.1 (added Pipeline-Safe Push Workflow)
