@@ -1,0 +1,77 @@
+groups:
+  - name: openclaw.rules
+    interval: 30s
+    rules:
+      # ── recording rules (cheap derived metrics for Grafana panels) ────────
+      - record: openclaw:request_rate:rate1m
+        expr: sum(rate(openclaw_http_requests_total{namespace="awish-prod"}[1m]))
+
+      - record: openclaw:error_rate:rate5m
+        expr: |
+          sum(rate(openclaw_http_requests_total{namespace="awish-prod",status=~"5.."}[5m]))
+          /
+          sum(rate(openclaw_http_requests_total{namespace="awish-prod"}[5m]))
+
+      - record: openclaw:latency_p95:5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(openclaw_http_request_duration_seconds_bucket{namespace="awish-prod"}[5m])))
+
+      # ── alerts ────────────────────────────────────────────────────────────
+      - alert: OpenclawHighErrorRate
+        expr: openclaw:error_rate:rate5m > 0.02
+        for: 5m
+        labels:
+          severity: critical
+          service: openclaw
+        annotations:
+          summary: openclaw 5xx rate above 2% for 5 minutes
+          description: "Current rate: {{ $value | humanizePercentage }}"
+
+      - alert: OpenclawHighLatency
+        expr: openclaw:latency_p95:5m > 2.0
+        for: 10m
+        labels:
+          severity: warning
+          service: openclaw
+        annotations:
+          summary: p95 request latency > 2s sustained 10m
+
+      - alert: OpenclawAgentQueueBacklog
+        expr: openclaw_agent_queue_pending{namespace="awish-prod"} > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: openclaw
+        annotations:
+          summary: agent run queue backlog > 50 pending tasks
+
+      - alert: OpenclawPodNotReady
+        expr: |
+          kube_deployment_status_replicas_available{namespace="awish-prod",deployment="openclaw"}
+          < kube_deployment_spec_replicas{namespace="awish-prod",deployment="openclaw"}
+        for: 5m
+        labels:
+          severity: critical
+          service: openclaw
+        annotations:
+          summary: openclaw has unhealthy replicas
+
+  - name: data-layer.rules
+    interval: 60s
+    rules:
+      - alert: PostgresConnectionsHigh
+        expr: pg_stat_database_numbackends{datname="openclaw"} > 80
+        for: 10m
+        labels:
+          severity: warning
+          service: postgres
+        annotations:
+          summary: Postgres backends > 80 (max_connections risk)
+
+      - alert: RedisEvictionsHigh
+        expr: rate(redis_evicted_keys_total[5m]) > 50
+        for: 5m
+        labels:
+          severity: warning
+          service: redis
+        annotations:
+          summary: Redis evicting keys → cache too small or hot keys

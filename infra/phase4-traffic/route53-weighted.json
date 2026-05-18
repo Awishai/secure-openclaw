@@ -1,0 +1,35 @@
+{
+  "Comment": "awish.ai weighted shift — old cluster (n8n-production) -> new (awish-automation-prod). Adjust Weight values via shift.sh; rollback.sh restores old=100, new=0.",
+  "Changes": [
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "api.awish.ai.",
+        "Type": "A",
+        "SetIdentifier": "old-cluster",
+        "Weight": 100,
+        "HealthCheckId": "REPLACE_WITH_OLD_HC_ID",
+        "AliasTarget": {
+          "HostedZoneId": "Z35SXDOTRQ7X7K",
+          "DNSName": "k8s-n8nproduction-old-REPLACE.us-east-1.elb.amazonaws.com.",
+          "EvaluateTargetHealth": true
+        }
+      }
+    },
+    {
+      "Action": "UPSERT",
+      "ResourceRecordSet": {
+        "Name": "api.awish.ai.",
+        "Type": "A",
+        "SetIdentifier": "new-cluster",
+        "Weight": 0,
+        "HealthCheckId": "REPLACE_WITH_NEW_HC_ID",
+        "AliasTarget": {
+          "HostedZoneId": "Z35SXDOTRQ7X7K",
+          "DNSName": "k8s-awishautomationprod-new-REPLACE.us-east-1.elb.amazonaws.com.",
+          "EvaluateTargetHealth": true
+        }
+      }
+    }
+  ]
+}

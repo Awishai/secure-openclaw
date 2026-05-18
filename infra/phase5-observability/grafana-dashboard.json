@@ -1,0 +1,104 @@
+{
+  "title": "awish openclaw — Production SLO Dashboard",
+  "uid": "awish-openclaw-prod",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "tags": ["awish", "openclaw", "production", "slo"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "SLO — Availability (30d)",
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 6 },
+      "targets": [
+        {
+          "expr": "1 - (sum(increase(openclaw_http_requests_total{status=~\"5..\"}[30d])) / sum(increase(openclaw_http_requests_total[30d])))",
+          "refId": "A"
+        }
+      ],
+      "options": {
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "colorMode": "background"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "orange", "value": 0.99 },
+              { "color": "green", "value": 0.999 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "SLO — p95 Latency (target < 2s)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 6 },
+      "targets": [
+        { "expr": "openclaw:latency_p95:5m", "refId": "A" }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 1.5 },
+              { "color": "red", "value": 2.0 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Request rate (rps) by status class",
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 8 },
+      "targets": [
+        {
+          "expr": "sum by (status_class) (rate(openclaw_http_requests_total[1m]))",
+          "refId": "A",
+          "legendFormat": "{{status_class}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Pod CPU / Memory (Container Insights)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 14 },
+      "targets": [
+        { "expr": "avg(container_cpu_usage_seconds_total{pod=~\"openclaw-.*\"})", "refId": "A", "legendFormat": "cpu" },
+        { "expr": "avg(container_memory_working_set_bytes{pod=~\"openclaw-.*\"})", "refId": "B", "legendFormat": "memory" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Agent queue depth",
+      "gridPos": { "x": 0, "y": 14, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "openclaw_agent_queue_pending", "refId": "A" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Postgres / Redis health",
+      "gridPos": { "x": 12, "y": 14, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "pg_stat_database_numbackends{datname=\"openclaw\"}", "refId": "A", "legendFormat": "pg backends" },
+        { "expr": "redis_connected_clients", "refId": "B", "legendFormat": "redis clients" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,64 @@
+name: rollback
+
+# Manual rollback to a previous image tag — invoke from the Actions tab.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "ECR image tag to roll back to (commit SHA or 'previous')"
+        required: true
+        type: string
+      confirm:
+        description: "Type 'ROLLBACK' to confirm"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  rollback:
+    if: ${{ inputs.confirm == 'ROLLBACK' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+      EKS_CLUSTER_NAME: ${{ vars.EKS_CLUSTER_NAME }}
+      EKS_NAMESPACE: ${{ vars.EKS_NAMESPACE }}
+      DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
+
+    steps:
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          role-session-name: gha-rollback-${{ github.run_id }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: latest
+
+      - name: Configure kubeconfig
+        run: aws eks update-kubeconfig --region "${AWS_REGION}" --name "${EKS_CLUSTER_NAME}"
+
+      - name: Apply rollback
+        run: |
+          if [ "${{ inputs.image_tag }}" = "previous" ]; then
+            kubectl -n "${EKS_NAMESPACE}" rollout undo "deployment/${DEPLOYMENT_NAME}"
+          else
+            IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${{ inputs.image_tag }}"
+            kubectl -n "${EKS_NAMESPACE}" set image \
+              "deployment/${DEPLOYMENT_NAME}" \
+              "${DEPLOYMENT_NAME}=${IMAGE}"
+          fi
+          kubectl -n "${EKS_NAMESPACE}" rollout status \
+            "deployment/${DEPLOYMENT_NAME}" --timeout=5m

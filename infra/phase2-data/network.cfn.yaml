@@ -1,0 +1,70 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  awish-automation-prod — networking layer for RDS + ElastiCache.
+  Imports VPC + subnets from the EKS cluster stack and creates dedicated
+  security groups locked down to the cluster's VPC CIDR.
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC ID of the awish-automation-prod EKS cluster
+  VpcCidr:
+    Type: String
+    Default: 10.42.0.0/16
+    Description: CIDR block of the EKS cluster VPC (cluster.yaml vpc.cidr)
+  ClusterName:
+    Type: String
+    Default: awish-automation-prod
+
+Resources:
+  # ── Security group: Postgres ──────────────────────────────────────────────
+  PostgresSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "Postgres SG for ${ClusterName} (cluster VPC only)"
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: !Ref VpcCidr
+          Description: Postgres access from cluster VPC CIDR only
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub "${ClusterName}-postgres-sg"
+        - Key: Project
+          Value: awish-ai
+
+  # ── Security group: Redis ─────────────────────────────────────────────────
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub "Redis SG for ${ClusterName} (cluster VPC only)"
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          CidrIp: !Ref VpcCidr
+          Description: Redis access from cluster VPC CIDR only
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub "${ClusterName}-redis-sg"
+        - Key: Project
+          Value: awish-ai
+
+Outputs:
+  PostgresSgId:
+    Value: !Ref PostgresSecurityGroup
+    Export:
+      Name: !Sub "${ClusterName}-postgres-sg-id"
+  RedisSgId:
+    Value: !Ref RedisSecurityGroup
+    Export:
+      Name: !Sub "${ClusterName}-redis-sg-id"

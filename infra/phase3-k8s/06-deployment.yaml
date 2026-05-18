@@ -1,0 +1,135 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# openclaw — production deployment
+#
+# Architectural note: this manifest runs the gateway STATELESS with 3 replicas
+# across 3 AZs. All session/auth state is delegated to managed services
+# (RDS for persistence, ElastiCache for WhatsApp session + agent memory).
+#
+# The PVCs defined in 05-pvc.yaml exist for a separate single-replica
+# "wa-session-keeper" StatefulSet (to be added in a follow-up) that owns the
+# Baileys auth files. They are intentionally NOT mounted here because RWO
+# volumes cannot be shared across replicas on different nodes.
+# ─────────────────────────────────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openclaw
+  namespace: awish-prod
+  labels:
+    app: openclaw
+    component: gateway
+    project: awish-ai
+spec:
+  replicas: 3
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: openclaw
+  template:
+    metadata:
+      labels:
+        app: openclaw
+        component: gateway
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "4096"
+        prometheus.io/path: "/metrics"
+    spec:
+      serviceAccountName: openclaw-sa
+      automountServiceAccountToken: true
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        runAsGroup: 1001
+        fsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
+
+      # ── Spread across nodes (anti-affinity) + AZs (topology spread) ─────────
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: openclaw
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: openclaw
+
+      containers:
+        - name: openclaw
+          image: 132334511886.dkr.ecr.us-east-1.amazonaws.com/awish-composio-secureclaw:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: gateway
+              containerPort: 4096
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: openclaw-config
+            - secretRef:
+                name: openclaw-secrets
+          resources:
+            requests:
+              cpu: "1"
+              memory: "2Gi"
+            limits:
+              cpu: "4"
+              memory: "6Gi"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: gateway
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: gateway
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: gateway
+            periodSeconds: 5
+            failureThreshold: 24
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false   # set true after writable paths use emptyDir
+            capabilities:
+              drop: [ALL]
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 10"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: cache
+              mountPath: /home/claw/.cache
+
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        - name: cache
+          emptyDir:
+            sizeLimit: 512Mi

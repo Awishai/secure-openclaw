@@ -1,0 +1,31 @@
+# PVCs for openclaw — WhatsApp auth session + agent long-term memory.
+# Both use the gp3-awish StorageClass (encrypted, 3000 IOPS, 125 MB/s).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openclaw-wa-auth-pvc
+  namespace: awish-prod
+  labels:
+    app: openclaw
+    component: whatsapp-session
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: gp3-awish
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: openclaw-memory-pvc
+  namespace: awish-prod
+  labels:
+    app: openclaw
+    component: agent-memory
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: gp3-awish
+  resources:
+    requests:
+      storage: 10Gi
