@@ -81,7 +81,7 @@ export default class AgentRunner extends EventEmitter {
    * while duplicate events for the same automation queue up safely.
    * Returns the final text response (or null on failure).
    */
-  async enqueueBackground(sessionKey, message, platform, chatId) {
+  async enqueueBackground(sessionKey, message, platform, chatId, composioUserId = null) {
     if (!this.queues.has(sessionKey)) {
       this.queues.set(sessionKey, { items: [], processing: false })
     }
@@ -104,6 +104,7 @@ export default class AgentRunner extends EventEmitter {
         chatId,
         image: null,
         mcpServers: this.mcpServers || {},
+        composioUserId,
         resolve,
         reject: resolve.bind(null, null), // resolve null on error, don't throw
         queuedAt: Date.now(),
@@ -117,8 +118,15 @@ export default class AgentRunner extends EventEmitter {
 
   /**
    * Enqueue a run for a session
+   * @param {string} sessionKey
+   * @param {string} message
+   * @param {object|null} adapter
+   * @param {string|number} chatId
+   * @param {object|null} [image]
+   * @param {string|null} [composioUserId] - Per-tenant Composio entity id (awish.ai user_id).
+   *   Falls back to config.agentId when omitted (e.g. Telegram bot).
    */
-  async enqueueRun(sessionKey, message, adapter, chatId, image = null) {
+  async enqueueRun(sessionKey, message, adapter, chatId, image = null, composioUserId = null) {
     if (!this.queues.has(sessionKey)) {
       this.queues.set(sessionKey, { items: [], processing: false })
     }
@@ -135,6 +143,7 @@ export default class AgentRunner extends EventEmitter {
         chatId,
         image,
         mcpServers: this.mcpServers || {},
+        composioUserId,
         resolve,
         reject,
         queuedAt: Date.now()
@@ -313,7 +322,7 @@ export default class AgentRunner extends EventEmitter {
    * Execute a single agent run with streaming messages
    */
   async executeRun(run) {
-    const { sessionKey, message, adapter, chatId, image, mcpServers, background } = run
+    const { sessionKey, message, adapter, chatId, image, mcpServers, background, composioUserId } = run
     const platform = this.extractPlatform(sessionKey)
 
     // Load history BEFORE appending current message (last 30 = 15 turns)
@@ -344,6 +353,27 @@ export default class AgentRunner extends EventEmitter {
       }, 4000) : null
 
       try {
+      // Per-line streaming for adapters that opt in (WebChat). Other adapters
+      // (Telegram, WhatsApp, Signal, iMessage) keep the original tool-boundary
+      // flush so we don't spam them with one frame per line.
+      const adapterCtor = adapter ? adapter.constructor : null
+      const streamPerLine = !!(adapter && adapterCtor && adapterCtor.supportsStreaming === true)
+
+      const flushLines = async () => {
+        if (!streamPerLine) return
+        // Slice off every complete (newline-terminated) line and send each as
+        // its own SSE frame; keep the trailing partial in currentText.
+        let nl
+        while ((nl = currentText.indexOf('\n')) !== -1) {
+          const line = currentText.slice(0, nl)
+          currentText = currentText.slice(nl + 1)
+          if (line.length > 0) {
+            // Cap a single flush at 4 KB to avoid pathological lines.
+            await adapter.sendMessage(chatId, line.slice(0, 4096))
+          }
+        }
+      }
+
       for await (const chunk of this.agent.run({
         message,
         sessionKey,
@@ -352,7 +382,8 @@ export default class AgentRunner extends EventEmitter {
         image,
         mcpServers,
         canUseTool,
-        history
+        history,
+        composioUserId
       })) {
         console.log(`[Runner] chunk type=${chunk.type}`, chunk.type === 'text' ? `len=${chunk.content?.length}` : chunk.type === 'error' ? `err=${JSON.stringify(chunk.error)}` : '')
         // Surface errors immediately rather than returning empty text
@@ -363,6 +394,8 @@ export default class AgentRunner extends EventEmitter {
         if (chunk.type === 'text') {
           currentText += chunk.content
           fullText += chunk.content
+          // Live per-line flush for streaming-capable adapters.
+          if (streamPerLine) await flushLines()
         }
 
         // Tool called - send accumulated text first (only in interactive mode)

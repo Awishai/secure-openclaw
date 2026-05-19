@@ -8,6 +8,17 @@ import BaseAdapter from './base.js'
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 /**
+ * Hard kill-switch for multi-tenant isolation.
+ * When OPENCLAW_REQUIRE_USER_ID=true (default in production) the webchat
+ * adapter rejects /message and /events requests that do not carry a userId.
+ * Set to 'false' only for local development.
+ */
+const REQUIRE_USER_ID = (process.env.OPENCLAW_REQUIRE_USER_ID ?? 'true').toLowerCase() !== 'false'
+
+/** Validates the awish.ai user_id format: short, opaque, URL-safe. */
+const VALID_USER_ID = /^[a-zA-Z0-9_-]{1,128}$/
+
+/**
  * WebChat adapter — serves an embeddable chat UI over HTTP.
  *
  * Architecture:
@@ -25,9 +36,11 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  * Or open directly in a browser tab: http://localhost:4097
  */
 export default class WebChatAdapter extends BaseAdapter {
+  static supportsStreaming = true
+
   constructor(config) {
     super(config)
-    /** @type {Map<string, import('http').ServerResponse>} sessionId → SSE response */
+    /** @type {Map<string, {res: import('http').ServerResponse, userId: string|null}>} sessionId → SSE session record */
     this.sessions = new Map()
     /** @type {import('http').Server|null} */
     this.server = null
@@ -80,9 +93,20 @@ export default class WebChatAdapter extends BaseAdapter {
       // ── SSE stream: agent → browser ─────────────────────────────────────────
       if (req.method === 'GET' && url.pathname === '/events') {
         const sessionId = url.searchParams.get('sessionId')
+        const userIdParam = url.searchParams.get('userId') || null
         if (!sessionId) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'sessionId query param required' }))
+          return
+        }
+        if (REQUIRE_USER_ID && !userIdParam) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'userId query param required (multi-tenant)' }))
+          return
+        }
+        if (userIdParam && !VALID_USER_ID.test(userIdParam)) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ error: 'userId is malformed' }))
           return
         }
 
@@ -94,8 +118,8 @@ export default class WebChatAdapter extends BaseAdapter {
         })
         res.flushHeaders()
 
-        this.sessions.set(sessionId, res)
-        console.log(`[WebChat] Session opened: ${sessionId}`)
+        this.sessions.set(sessionId, { res, userId: userIdParam })
+        console.log(`[WebChat] Session opened: ${sessionId} (user=${userIdParam || 'anon'})`)
 
         // Keep-alive ping every 25 s to prevent proxy timeouts
         const keepAlive = setInterval(() => {
@@ -119,7 +143,7 @@ export default class WebChatAdapter extends BaseAdapter {
         req.on('data', chunk => { body += chunk })
         req.on('end', () => {
           try {
-            const { sessionId, text } = JSON.parse(body)
+            const { sessionId, text, userId } = JSON.parse(body)
 
             if (!sessionId || typeof sessionId !== 'string') {
               res.writeHead(400, { 'Content-Type': 'application/json' })
@@ -136,6 +160,17 @@ export default class WebChatAdapter extends BaseAdapter {
               res.end(JSON.stringify({ error: 'Message too long (max 4000 chars)' }))
               return
             }
+            // Multi-tenant guard: in production every request must carry the awish.ai user_id.
+            if (REQUIRE_USER_ID && (!userId || typeof userId !== 'string')) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ error: 'userId is required (multi-tenant isolation)' }))
+              return
+            }
+            if (userId && (typeof userId !== 'string' || !VALID_USER_ID.test(userId))) {
+              res.writeHead(400, { 'Content-Type': 'application/json' })
+              res.end(JSON.stringify({ error: 'userId is malformed' }))
+              return
+            }
 
             this.emitMessage({
               chatId: sessionId,
@@ -143,7 +178,8 @@ export default class WebChatAdapter extends BaseAdapter {
               isGroup: false,
               sender: sessionId,
               mentions: [],
-              raw: null
+              raw: null,
+              meta: { userId: userId || null }
             })
 
             res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -171,8 +207,8 @@ export default class WebChatAdapter extends BaseAdapter {
   }
 
   async stop() {
-    for (const res of this.sessions.values()) {
-      try { res.end() } catch { /* ignore */ }
+    for (const sess of this.sessions.values()) {
+      try { sess.res.end() } catch { /* ignore */ }
     }
     this.sessions.clear()
 
@@ -189,13 +225,23 @@ export default class WebChatAdapter extends BaseAdapter {
    * @param {string} text   - The message to send.
    */
   async sendMessage(chatId, text) {
-    const res = this.sessions.get(chatId)
-    if (!res || res.writableEnded) {
+    const sess = this.sessions.get(chatId)
+    if (!sess || sess.res.writableEnded) {
       console.warn(`[WebChat] No active SSE session for ${chatId}`)
       return
     }
-    const payload = JSON.stringify({ text, timestamp: Date.now() })
-    res.write(`event: message\ndata: ${payload}\n\n`)
+    // Per-line SSE framing: emit one `event: message` frame per newline-bounded
+    // segment so consumers (api-server adapter → browser) can render a growing
+    // assistant bubble in real time instead of a single final blob.
+    const lines = String(text).split(/\r?\n/)
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i]
+      if (line.length === 0 && i < lines.length - 1) continue // skip blank intra-line
+      const isLast = i === lines.length - 1
+      const lineEnd = !isLast // every line except possibly the trailing partial ends with \n
+      const payload = JSON.stringify({ text: line, lineEnd, timestamp: Date.now() })
+      sess.res.write(`event: message\ndata: ${payload}\n\n`)
+    }
   }
 
   /**
@@ -204,19 +250,23 @@ export default class WebChatAdapter extends BaseAdapter {
    * @param {string} chatId - The sessionId of the browser tab.
    */
   async sendDone(chatId) {
-    const res = this.sessions.get(chatId)
-    if (!res || res.writableEnded) return
-    res.write(`event: done\ndata: {}\n\n`)
+    const sess = this.sessions.get(chatId)
+    if (!sess || sess.res.writableEnded) return
+    sess.res.write(`event: done\ndata: {}\n\n`)
   }
 
   /**
-   * Generate a session key scoped to the webchat adapter.
+   * Generate a session key scoped to the webchat adapter AND the awish.ai user.
+   * Embedding the user id in the session key gives us per-tenant transcript
+   * files, per-tenant memory namespacing, and a hard isolation boundary inside
+   * the agent runner's queue map.
    * @param {string} agentId
    * @param {string} _platform
-   * @param {{ chatId: string }} message
+   * @param {{ chatId: string, meta?: { userId?: string } }} message
    */
   generateSessionKey(agentId, _platform, message) {
-    return `agent:${agentId}:webchat:dm:${message.chatId}`
+    const userId = message?.meta?.userId || 'anon'
+    return `agent:${agentId}:webchat:user:${userId}:dm:${message.chatId}`
   }
 
   /**

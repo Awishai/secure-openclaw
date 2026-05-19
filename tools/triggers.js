@@ -3,10 +3,23 @@ import { EventEmitter } from 'events'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
+import { getGatewayContext } from './gateway.js'
 
 const AUTOMATIONS_FILE = path.join(os.homedir(), 'secure-openclaw', 'automations.json')
 const PENDING_OAUTH_FILE = path.join(os.homedir(), 'secure-openclaw', 'pending-oauth.json')
 const USER_TIMEZONE_FILE = path.join(os.homedir(), 'secure-openclaw', 'user-timezone.json')
+
+/**
+ * Resolve the Composio entity id for the current call.
+ * Order: explicit override > gateway context (per-awish-user) > env > legacy global.
+ * @param {string} [override] Explicit userId passed by the caller (rare).
+ */
+function resolveComposioUserId(override) {
+  if (override && typeof override === 'string') return override
+  const ctx = getGatewayContext()
+  if (ctx?.currentComposioUserId) return ctx.currentComposioUserId
+  return process.env.COMPOSIO_ENTITY_ID || 'secure-openclaw'
+}
 
 // Language → default timezone mapping
 const LANG_TIMEZONE_MAP = {
@@ -115,7 +128,8 @@ class AutomationManager extends EventEmitter {
    * @param {string} [params.userId]
    */
   async create(params) {
-    const { triggerSlug, triggerConfig, action, description, userId = 'secure-openclaw', timezone } = params
+    const { triggerSlug, triggerConfig, action, description, userId: explicitUserId, timezone } = params
+    const userId = explicitUserId || resolveComposioUserId()
 
     const result = await this.composio.triggers.create(userId, triggerSlug, { triggerConfig })
 
@@ -291,7 +305,7 @@ export const triggerLocalInterface = {
         // SDK v0.6.3 requires: authConfigs.list → filter by toolkit.slug → initiate({ authConfigId, userId })
         const appName = input.app_name.toLowerCase().replace(/\s+/g, '')
         const composio = automationManager.composio
-        const userId = process.env.COMPOSIO_ENTITY_ID || 'secure-openclaw'
+        const userId = resolveComposioUserId()
 
         // Step 1: find the authConfig for this app
         let authConfigId
