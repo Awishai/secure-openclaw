@@ -199,6 +199,17 @@ export default class WebChatAdapter extends BaseAdapter {
   }
 
   /**
+   * Signal that the agent turn is fully complete.
+   * The ui-backend adapter waits for this event before resolving.
+   * @param {string} chatId - The sessionId of the browser tab.
+   */
+  async sendDone(chatId) {
+    const res = this.sessions.get(chatId)
+    if (!res || res.writableEnded) return
+    res.write(`event: done\ndata: {}\n\n`)
+  }
+
+  /**
    * Generate a session key scoped to the webchat adapter.
    * @param {string} agentId
    * @param {string} _platform

@@ -188,6 +188,11 @@ export default class AgentRunner extends EventEmitter {
         const response = await this.executeRun(run)
         this.globalStats.totalProcessed++
 
+        // Signal webchat adapter that the full agent turn is complete
+        if (run.adapter?.sendDone) {
+          await run.adapter.sendDone(run.chatId).catch(() => {})
+        }
+
         this.emit('completed', {
           runId: run.id,
           sessionKey,
