@@ -543,22 +543,38 @@ export default class ClaudeAgent extends EventEmitter {
       image = null,
       mcpServers = {},
       canUseTool,
-      history = []
+      history = [],
+      composioUserId = null
     } = params
 
     const session = this.getSession(sessionKey)
     session.lastActivity = Date.now()
     session.messageCount++
 
+    // Per-tenant Composio scoping: if we have a composioUserId, ask the gateway
+    // to give us an mcpServers config whose `composio` entry is bound to that
+    // user's Composio entity. Falls back to the cached default.
+    let effectiveMcpServers = mcpServers
+    if (composioUserId && this.gateway?.getComposioMcpServers) {
+      try {
+        effectiveMcpServers = await this.gateway.getComposioMcpServers(composioUserId)
+      } catch (err) {
+        console.error('[ClaudeAgent] getComposioMcpServers failed:', err.message)
+        effectiveMcpServers = mcpServers
+      }
+    }
+
     // Set cron context for scheduled messages
     setCronContext({ platform, chatId, sessionKey })
 
-    // Set gateway context
+    // Set gateway context (composioUserId tells trigger tools which Composio
+    // entity to scope create/list/delete calls to)
     setGatewayContext({
       gateway: this.gateway,
       currentPlatform: platform,
       currentChatId: chatId,
-      currentSessionKey: sessionKey
+      currentSessionKey: sessionKey,
+      currentComposioUserId: composioUserId
     })
 
     // Build system prompt
@@ -578,7 +594,7 @@ export default class ClaudeAgent extends EventEmitter {
       gateway: isBedrock ? gatewayLocalInterface : this.gatewayMcpServer,
       triggers: triggerLocalInterface,
       ...(this.applescriptMcpServer ? { applescript: this.applescriptMcpServer } : {}),
-      ...mcpServers
+      ...effectiveMcpServers
     }
 
     if (image) console.log('[ClaudeAgent] With image attachment')

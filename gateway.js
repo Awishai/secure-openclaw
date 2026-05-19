@@ -43,8 +43,11 @@ class Gateway {
   }
 
   async initMcpServers() {
+    // Eagerly initialize a session for the global agent id so legacy non-awish
+    // adapters (Telegram/Signal/iMessage running as a single bot) keep working.
+    // Per-awish-user sessions are created lazily via getComposioMcpServers().
     const userId = config.agentId || 'secure-openclaw-user'
-    console.log('[Composio] Initializing session for:', userId)
+    console.log('[Composio] Initializing default session for:', userId)
     try {
       this.composioSession = await this.composio.create(userId)
       this.mcpServers.composio = {
@@ -52,11 +55,46 @@ class Gateway {
         url: this.composioSession.mcp.url,
         headers: this.composioSession.mcp.headers
       }
-      console.log('[Composio] Session ready')
+      this._composioSessionCache = new Map() // userId -> { url, headers }
+      this._composioSessionCache.set(userId, {
+        url: this.composioSession.mcp.url,
+        headers: this.composioSession.mcp.headers
+      })
+      console.log('[Composio] Default session ready')
     } catch (err) {
       console.error('[Composio] Failed to initialize:', err.message)
     }
+  }
 
+  /**
+   * Returns an mcpServers config object whose `composio` entry is scoped to the
+   * given Composio entity (= awish.ai user_id, or the global agentId for
+   * non-awish adapters). Sessions are cached so repeat calls are cheap.
+   * @param {string|null} composioUserId
+   * @returns {Promise<object>}
+   */
+  async getComposioMcpServers(composioUserId) {
+    const userId = composioUserId || config.agentId || 'secure-openclaw-user'
+    if (!this._composioSessionCache) this._composioSessionCache = new Map()
+
+    let cached = this._composioSessionCache.get(userId)
+    if (!cached) {
+      try {
+        console.log('[Composio] Creating per-user session for:', userId)
+        const sess = await this.composio.create(userId)
+        cached = { url: sess.mcp.url, headers: sess.mcp.headers }
+        this._composioSessionCache.set(userId, cached)
+      } catch (err) {
+        console.error(`[Composio] Failed to create session for ${userId}:`, err.message)
+        // Fall back to the global session rather than failing the whole turn.
+        return { ...this.mcpServers }
+      }
+    }
+
+    return {
+      ...this.mcpServers,
+      composio: { type: 'http', url: cached.url, headers: cached.headers }
+    }
   }
 
   setupQueueMonitoring() {
@@ -150,7 +188,13 @@ class Gateway {
    */
   async executeAutomationAction(automation, payload) {
     const { action } = automation
-    const userId = action.userId || config.agentId || 'secure-openclaw'
+    // Per-tenant: prefer automation.userId (stored at create time), then the
+    // action override, then the global agentId for legacy automations.
+    const userId = automation.userId || action.userId || config.agentId
+    if (!userId) {
+      console.error('[Automation] Missing userId on automation, refusing to execute:', automation.id)
+      return
+    }
     const text = action.message_template
       ? this.renderTemplate(action.message_template, payload)
       : JSON.stringify(payload)
@@ -506,8 +550,13 @@ class Gateway {
       const pending = consumePendingOAuth()
       if (!pending) return
 
+      // Extract the awish user from the registered sessionKey
+      // ("agent:<id>:webchat:user:<awishUser>:dm:<chatId>")
+      const m = (pending.sessionKey || '').match(/user:([^:]+):/)
+      const pollUserId = (m && m[1] && m[1] !== 'anon') ? m[1] : (config.agentId || 'secure-openclaw-user')
+
       try {
-        const res = await this.composio.connectedAccounts.list({ userId: 'secure-openclaw' })
+        const res = await this.composio.connectedAccounts.list({ userId: pollUserId })
         const current = new Set((res.items || []).map(a => `${a.appName}:${a.id}`))
 
         if (!initialized) {
@@ -532,7 +581,8 @@ class Gateway {
                 pending.sessionKey,
                 `${pending.app} hesabı başarıyla bağlandı. ${pending.resumeMessage}`,
                 pending.platform,
-                pending.chatId
+                pending.chatId,
+                pollUserId
               ).then(async response => {
                 if (response && adapter) {
                   await adapter.sendMessage(pending.chatId, response)
@@ -701,11 +751,17 @@ class Gateway {
 
   setupAdapter(adapter, platform, platformConfig) {
     adapter.onMessage(async (message) => {
+      // Multi-tenant: prefer the awish.ai user_id propagated through meta.userId
+      // (webchat path); fall back to the global agentId for adapters that have
+      // no end-user concept (Telegram/Signal/iMessage running as a single bot).
+      const awishUserId = message?.meta?.userId || null
+      const composioUserId = awishUserId || config.agentId
       const sessionKey = adapter.generateSessionKey(config.agentId, platform, message)
 
       console.log('')
       console.log(`[${platform.toUpperCase()}] Incoming message:`)
       console.log(`  Session: ${sessionKey}`)
+      console.log(`  AwishUser: ${awishUserId || '(none)'} → Composio entity: ${composioUserId}`)
       console.log(`  From: ${message.sender}`)
       console.log(`  Group: ${message.isGroup}`)
       console.log(`  Text: ${message.text.substring(0, 100)}${message.text.length > 100 ? '...' : ''}`)
@@ -767,7 +823,8 @@ class Gateway {
           message.text,
           adapter,
           message.chatId,
-          message.image  // Pass image if present
+          message.image,  // Pass image if present
+          composioUserId  // Per-tenant Composio entity id
         )
 
         if (adapter.stopTyping) {
@@ -964,8 +1021,9 @@ class Gateway {
           write({ type: 'progress', message: 'Yapay zeka düşünüyor…' })
 
           try {
-            // null adapter → agent accumulates text without sending via messaging platform
-            const response = await this.agentRunner.enqueueRun(sessionKey, query, null, user_id)
+            // null adapter → agent accumulates text without sending via messaging platform.
+            // Pass user_id as composioUserId so this turn's Composio MCP is scoped to the tenant.
+            const response = await this.agentRunner.enqueueRun(sessionKey, query, null, user_id, null, user_id)
             cleanup()
             if (!response || response.trim() === '') {
               write({ type: 'error', data: { message: 'AI yanıt üretemedi. Lütfen tekrar deneyin.' } })
