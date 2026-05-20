@@ -119,6 +119,14 @@ spec:
                   name: openclaw-secrets
                   key: SMS_SENDER_NAME
                   optional: true
+            # Shared secret used by lib/identity.js to verify identity-bearer
+            # JWTs minted by the awish-ui api-server. MUST match the value of
+            # IDENTITY_JWT_SECRET in that service. Required in production.
+            - name: OPENCLAW_IDENTITY_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: openclaw-secrets
+                  key: OPENCLAW_IDENTITY_JWT_SECRET
 
           # ── Volume mounts ─────────────────────────────────────────────────────
           volumeMounts:

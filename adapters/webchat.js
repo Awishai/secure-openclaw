@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url'
 import { dirname, join } from 'path'
 import { randomUUID } from 'crypto'
 import BaseAdapter from './base.js'
+import { verifyIdentityToken } from '../lib/identity.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -15,8 +16,31 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
  */
 const REQUIRE_USER_ID = (process.env.OPENCLAW_REQUIRE_USER_ID ?? 'true').toLowerCase() !== 'false'
 
+/**
+ * When OPENCLAW_IDENTITY_JWT_SECRET is set, every /events and /message call
+ * MUST carry `Authorization: Bearer <token>` signed by the awish.ai api-server
+ * with audience='openclaw'. The token's `sub` claim becomes the authoritative
+ * userId — any userId in URL/body is ignored.
+ *
+ * If the env var is unset, identity enforcement is OFF (dev/standalone mode).
+ * In production the api-server populates this secret via the deployment.
+ */
+const IDENTITY_SECRET = process.env.OPENCLAW_IDENTITY_JWT_SECRET || null
+
 /** Validates the awish.ai user_id format: short, opaque, URL-safe. */
 const VALID_USER_ID = /^[a-zA-Z0-9_-]{1,128}$/
+
+/**
+ * Pull the bearer token out of an Authorization header.
+ * @param {string|undefined} authHeader
+ * @returns {string|null}
+ */
+function extractBearer(authHeader) {
+  if (!authHeader || typeof authHeader !== 'string') return null
+  if (!authHeader.startsWith('Bearer ')) return null
+  const token = authHeader.slice(7).trim()
+  return token.length > 0 ? token : null
+}
 
 /**
  * WebChat adapter — serves an embeddable chat UI over HTTP.
@@ -93,7 +117,27 @@ export default class WebChatAdapter extends BaseAdapter {
       // ── SSE stream: agent → browser ─────────────────────────────────────────
       if (req.method === 'GET' && url.pathname === '/events') {
         const sessionId = url.searchParams.get('sessionId')
-        const userIdParam = url.searchParams.get('userId') || null
+        let userIdParam = url.searchParams.get('userId') || null
+
+        // Identity bearer is authoritative when configured.
+        if (IDENTITY_SECRET) {
+          const token = extractBearer(req.headers['authorization'])
+          if (!token) {
+            res.writeHead(401, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'Identity bearer token required' }))
+            return
+          }
+          try {
+            const claims = verifyIdentityToken(token, { audience: 'openclaw', secret: IDENTITY_SECRET })
+            // sub from the token overrides whatever the client put in the URL.
+            userIdParam = claims.sub
+          } catch (err) {
+            res.writeHead(401, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: `Invalid identity token: ${err.message}` }))
+            return
+          }
+        }
+
         if (!sessionId) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ error: 'sessionId query param required' }))
@@ -139,11 +183,33 @@ export default class WebChatAdapter extends BaseAdapter {
 
       // ── Receive user message: browser → agent ───────────────────────────────
       if (req.method === 'POST' && url.pathname === '/message') {
+        // Identity bearer check happens BEFORE we read the body so a bad
+        // request is rejected cheaply.
+        let verifiedUserId = null
+        if (IDENTITY_SECRET) {
+          const token = extractBearer(req.headers['authorization'])
+          if (!token) {
+            res.writeHead(401, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: 'Identity bearer token required' }))
+            return
+          }
+          try {
+            const claims = verifyIdentityToken(token, { audience: 'openclaw', secret: IDENTITY_SECRET })
+            verifiedUserId = claims.sub
+          } catch (err) {
+            res.writeHead(401, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ error: `Invalid identity token: ${err.message}` }))
+            return
+          }
+        }
+
         let body = ''
         req.on('data', chunk => { body += chunk })
         req.on('end', () => {
           try {
-            const { sessionId, text, userId } = JSON.parse(body)
+            const { sessionId, text, userId: bodyUserId } = JSON.parse(body)
+            // Token sub wins over body when present.
+            const userId = verifiedUserId || bodyUserId
 
             if (!sessionId || typeof sessionId !== 'string') {
               res.writeHead(400, { 'Content-Type': 'application/json' })

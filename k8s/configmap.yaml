@@ -35,6 +35,13 @@ data:
   WEBCHAT_ENABLED: "true"
   WEBCHAT_PORT: "4097"
 
+  # ── Multi-tenant isolation ───────────────────────────────────────────────────
+  # Hard kill-switch: reject any /events or /message request that doesn't
+  # carry a userId. The identity-bearer JWT (validated via the
+  # OPENCLAW_IDENTITY_JWT_SECRET in the Secret) takes precedence and supplies
+  # the authoritative `sub` claim used as userId.
+  OPENCLAW_REQUIRE_USER_ID: "true"
+
   # ── Telegram ─────────────────────────────────────────────────────────────────
   # Comma-separated Telegram user IDs, or * for all
   TELEGRAM_ALLOWED_DMS: "*"
