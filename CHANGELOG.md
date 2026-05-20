@@ -8,6 +8,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `lib/oauth-link.js` — `generateOAuthUrl({ composio, appName, userId })`
+  pure helper. When no `authConfig` exists for the requested toolkit it
+  now **auto-creates one using Composio-managed auth**
+  (`{ type: 'use_composio_managed_auth' }`) and proceeds to `initiate`,
+  so end-users never have to visit `app.composio.dev` to wire up a new
+  integration. Returns `{ redirectUrl, connectedAccountId, app, createdAuthConfig }`
+  on success or `{ error, details? }` on failure.
+- `tests/unit/oauth-link.test.js` — 8 unit tests covering reuse,
+  auto-create, unsupported toolkit, missing redirect URL, list failure,
+  argument validation, and slug normalisation.
+
+### Changed
+- `tools/triggers.js` — the `generate_oauth_url` tool handler is now a
+  thin wrapper around `generateOAuthUrl`. The tool description was
+  updated to make clear that the user does NOT need to touch the
+  Composio dashboard.
+
+### Added
 - `lib/identity.js` — HS256 identity-token verifier for the awish.ai
   api-server → openclaw boundary. Zero external dependencies (uses
   `node:crypto`). Validates algorithm (`HS256` only — `alg: none` rejected),
