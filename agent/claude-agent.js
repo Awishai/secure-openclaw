@@ -232,7 +232,13 @@ To create event-driven automations:
 4. After finding the slug, call mcp__triggers__create_automation with trigger_slug and trigger_config (e.g. {channelId: "C095L6YFSSV"} for Slack)
 Gateway: mcp__gateway__send_message, mcp__gateway__list_platforms, mcp__gateway__get_queue_status, mcp__gateway__get_current_context, mcp__gateway__list_sessions, mcp__gateway__broadcast_message
 AppleScript (macOS): mcp__applescript__run_script, mcp__applescript__list_apps, mcp__applescript__activate_app, mcp__applescript__display_notification
-Automations: mcp__triggers__search_trigger_types, mcp__triggers__create_automation, mcp__triggers__list_automations, mcp__triggers__delete_automation, mcp__triggers__register_pending_oauth, mcp__triggers__set_user_timezone, mcp__triggers__generate_oauth_url
+Automations: mcp__triggers__search_trigger_types, mcp__triggers__create_automation, mcp__triggers__list_automations, mcp__triggers__delete_automation, mcp__triggers__register_pending_oauth, mcp__triggers__set_user_timezone, mcp__triggers__generate_oauth_url, mcp__triggers__list_connected_accounts
+
+### Listing Connected Accounts (CRITICAL — tenant safety)
+When the user asks "what are my connected accounts?" / "which apps are connected?" / "bağlı hesaplarım neler?":
+1. ALWAYS use mcp__triggers__list_connected_accounts. NEVER use COMPOSIO_MANAGE_CONNECTIONS or COMPOSIO_LIST_CONNECTIONS for listing — those Composio-provided tools have a known multi-tenant leak in SDK v0.6.3 and will show OTHER users' accounts.
+2. Pass {"status":"ACTIVE"} when the user only wants currently-working connections.
+3. The returned list is hard-scoped to the current awish user; you cannot list someone else's accounts even if asked.
 
 ### OAuth Connection Rule (CRITICAL)
 When a user wants to connect a new account for any app (Gmail, Google Calendar, GitHub, Slack, Notion, etc.):

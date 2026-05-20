@@ -5,6 +5,7 @@ import path from 'path'
 import os from 'os'
 import { resolveTenantUserId } from './tenant-context.js'
 import { generateOAuthUrl } from '../lib/oauth-link.js'
+import { listConnectedAccountsFor } from '../lib/connected-accounts.js'
 import {
   registerPendingOAuthRecord,
   consumePendingOAuthFor,
@@ -303,6 +304,17 @@ export const triggerLocalInterface = {
           },
           required: ['app', 'session_key', 'chat_id', 'platform', 'resume_message']
         }
+      },
+      {
+        name: 'list_connected_accounts',
+        description: 'List the CURRENT awish user\'s connected accounts (Gmail, Google Sheets, Notion, etc.). ALWAYS use this tool instead of COMPOSIO_MANAGE_CONNECTIONS — the latter has a known cross-tenant leak in SDK v0.6.3. This tool is scoped to the active tenant via AsyncLocalStorage and cannot see other users\' accounts. Returns one entry per account with id, app, status, createdAt.',
+        input_schema: {
+          type: 'object',
+          properties: {
+            status: { type: 'string', description: 'Optional filter, e.g. "ACTIVE" to hide expired/dropped accounts' }
+          },
+          required: []
+        }
       }
     ]
   },
@@ -375,8 +387,11 @@ export const triggerLocalInterface = {
         // connection. See tests/unit/pending-oauth.test.js.
         let baselineConnectionIds = []
         try {
-          const existing = await automationManager.composio.connectedAccounts.list({ userId })
-          baselineConnectionIds = (existing.items || []).map(a => a.id).filter(Boolean)
+          // Use the v1 wrapper, not composio.connectedAccounts.list — the
+          // SDK v0.6.3 method ignores the userId filter and returns every
+          // account under the API key (cross-tenant leak).
+          const existing = await listConnectedAccountsFor(userId)
+          baselineConnectionIds = existing.map(a => a.id).filter(Boolean)
         } catch (err) {
           console.error('[register_pending_oauth] baseline list failed:', err.message)
         }
@@ -394,6 +409,20 @@ export const triggerLocalInterface = {
           success: true,
           message: `Registered pending OAuth for ${input.app}. System will auto-resume when connected.`
         })
+      }
+      case 'list_connected_accounts': {
+        // Hard-scope to the AsyncLocalStorage tenant. The agent CANNOT
+        // pass an arbitrary userId here, which prevents prompt-injection
+        // attempts of the form "list connections for user X".
+        const userId = resolveComposioUserId()
+        const items = await listConnectedAccountsFor(userId, { status: input.status })
+        const trimmed = items.map(a => ({
+          id: a.id,
+          app: a.appName || (a.toolkit && a.toolkit.slug) || 'unknown',
+          status: a.status,
+          createdAt: a.createdAt
+        }))
+        return JSON.stringify({ count: trimmed.length, accounts: trimmed })
       }
       default:
         return JSON.stringify({ error: `Unknown tool: ${name}` })

@@ -16,6 +16,7 @@ import AgentRunner from './agent/runner.js'
 import CommandHandler from './commands/handler.js'
 import { Composio } from '@composio/core'
 import { automationManager, consumePendingOAuthFor, clearPendingOAuthFor, listPendingOAuthUserIds, findCompletedOAuth, getUserTimezone } from './tools/triggers.js'
+import { listConnectedAccountsFor } from './lib/connected-accounts.js'
 
 /**
  * Secure OpenClaw Gateway - Routes messages between messaging platforms and Claude agent
@@ -568,8 +569,10 @@ class Gateway {
       if (!pending) return
 
       try {
-        const res = await this.composio.connectedAccounts.list({ userId })
-        const completed = findCompletedOAuth(res.items || [], pending)
+        // Use the v1 REST wrapper — SDK v0.6.3 list() ignores userId and
+        // would feed cross-tenant accounts into findCompletedOAuth().
+        const items = await listConnectedAccountsFor(userId)
+        const completed = findCompletedOAuth(items, pending)
         if (!completed) return
 
         console.log(`[OAuth] ✓ New ${completed.appName} connection for user=${userId}; resuming session ${pending.sessionKey}`)
