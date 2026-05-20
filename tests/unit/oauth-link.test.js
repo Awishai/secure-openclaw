@@ -52,10 +52,7 @@ describe('generateOAuthUrl', () => {
         createdAuthConfig: false
       })
       expect(composio.authConfigs.create).not.toHaveBeenCalled()
-      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith({
-        authConfigId: 'ac_existing',
-        userId: 'u-1'
-      })
+      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith('u-1', 'ac_existing')
     })
   })
 
@@ -74,10 +71,7 @@ describe('generateOAuthUrl', () => {
         app: 'gmail',
         createdAuthConfig: true
       })
-      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith({
-        authConfigId: 'ac_auto_gmail',
-        userId: 'u-1'
-      })
+      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith('u-1', 'ac_auto_gmail')
     })
   })
 
@@ -141,10 +135,7 @@ describe('generateOAuthUrl', () => {
       const result = await generateOAuthUrl({ composio, appName: '  Gmail  ', userId: 'u-1' })
 
       expect(result.createdAuthConfig).toBe(false)
-      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith({
-        authConfigId: 'ac_gmail',
-        userId: 'u-1'
-      })
+      expect(composio.connectedAccounts.initiate).toHaveBeenCalledWith('u-1', 'ac_gmail')
     })
   })
 })
