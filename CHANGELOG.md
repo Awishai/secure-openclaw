@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security — Multi-tenant isolation (cross-tenant Composio account leak fix)
+**Severity: high.** Reported 20 May 2026: a logged-in awish.ai user could see
+another user's connected Composio accounts (e.g. the wrong Gmail address)
+because three code paths silently fell back to a shared `agentId`/
+`COMPOSIO_ENTITY_ID` default when the per-tenant userId was unavailable or
+when concurrent runs raced on a module-level global. All three are now
+closed.
+
+### Added
+- `tools/tenant-context.js` — AsyncLocalStorage-backed per-run tenant
+  context. `runWithTenantContext(ctx, fn)` binds `composioUserId` for
+  the entire async chain of one agent turn, so interleaving tool calls
+  from two concurrent users can no longer see each other's tenant id.
+  Exposes `resolveTenantUserId(override?)` which **throws in strict
+  mode** (`OPENCLAW_REQUIRE_USER_ID=true`, the production default) when
+  no userId can be resolved — refuses to fall back to a shared default.
+- `tests/unit/tenant-context-isolation.test.js` — 8 unit tests covering
+  concurrent-run isolation, empty default context, override precedence,
+  strict-mode hard-fail, and dev-mode env fallback.
+
+### Changed
+- `agent/runner.js` `executeRun()` now wraps the entire run body in
+  `runWithTenantContext({ composioUserId, sessionKey, awishUserId })`
+  before delegating to a new `_executeRunInner()`. Every downstream
+  tool call therefore resolves the tenant from AsyncLocalStorage rather
+  than from a shared singleton.
+- `agent/claude-agent.js` no longer writes `currentComposioUserId` into
+  the shared `gatewayContext` singleton. The tenant id is propagated
+  via AsyncLocalStorage only.
+- `tools/triggers.js` `resolveComposioUserId()` now delegates to
+  `resolveTenantUserId()` — single source of truth, hard-fails in
+  strict mode, never silently returns the shared `COMPOSIO_ENTITY_ID`
+  default.
+- `gateway.js` `getComposioMcpServers(userId)` throws in strict mode
+  when `userId` is null/empty (was: silently used `config.agentId`,
+  i.e. the shared session that mixed tenants).
+- `gateway.js` `setupAdapter` rejects webchat messages that arrive
+  without `meta.userId` in strict mode (defence in depth — the webchat
+  adapter already enforces this at the HTTP boundary).
+
 ### Added
 - `lib/oauth-link.js` — `generateOAuthUrl({ composio, appName, userId })`
   pure helper. When no `authConfig` exists for the requested toolkit it

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'events'
 import ClaudeAgent from './claude-agent.js'
+import { runWithTenantContext } from '../tools/tenant-context.js'
 
 /**
  * Agent run coordinator with task queue
@@ -324,6 +325,19 @@ export default class AgentRunner extends EventEmitter {
   async executeRun(run) {
     const { sessionKey, message, adapter, chatId, image, mcpServers, background, composioUserId } = run
     const platform = this.extractPlatform(sessionKey)
+
+    // Bind the tenant context for the entire async chain of this run so that
+    // any tool call — even one that interleaves with another user's run —
+    // resolves the correct composioUserId. See tools/tenant-context.js for
+    // background on why this replaced the old global mutable singleton.
+    return runWithTenantContext(
+      { composioUserId, sessionKey, awishUserId: composioUserId },
+      () => this._executeRunInner(run, platform)
+    )
+  }
+
+  async _executeRunInner(run, platform) {
+    const { sessionKey, message, adapter, chatId, image, mcpServers, background, composioUserId } = run
 
     // Load history BEFORE appending current message (last 30 = 15 turns)
     const history = this.sessionManager.getTranscript(sessionKey, 30)

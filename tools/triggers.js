@@ -3,7 +3,7 @@ import { EventEmitter } from 'events'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
-import { getGatewayContext } from './gateway.js'
+import { resolveTenantUserId } from './tenant-context.js'
 import { generateOAuthUrl } from '../lib/oauth-link.js'
 
 const AUTOMATIONS_FILE = path.join(os.homedir(), 'secure-openclaw', 'automations.json')
@@ -12,14 +12,15 @@ const USER_TIMEZONE_FILE = path.join(os.homedir(), 'secure-openclaw', 'user-time
 
 /**
  * Resolve the Composio entity id for the current call.
- * Order: explicit override > gateway context (per-awish-user) > env > legacy global.
+ * Delegates to the AsyncLocalStorage-backed tenant context so concurrent
+ * agent runs never overwrite each other's userId (was a global singleton
+ * until 20 May 2026 — see tools/tenant-context.js for rationale).
+ * In strict mode this throws when no userId is available; never returns
+ * a shared default that could mix tenants.
  * @param {string} [override] Explicit userId passed by the caller (rare).
  */
 function resolveComposioUserId(override) {
-  if (override && typeof override === 'string') return override
-  const ctx = getGatewayContext()
-  if (ctx?.currentComposioUserId) return ctx.currentComposioUserId
-  return process.env.COMPOSIO_ENTITY_ID || 'secure-openclaw'
+  return resolveTenantUserId(override)
 }
 
 // Language → default timezone mapping

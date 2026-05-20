@@ -567,14 +567,15 @@ export default class ClaudeAgent extends EventEmitter {
     // Set cron context for scheduled messages
     setCronContext({ platform, chatId, sessionKey })
 
-    // Set gateway context (composioUserId tells trigger tools which Composio
-    // entity to scope create/list/delete calls to)
+    // Set gateway context for non-tenant fields. The tenant (composioUserId)
+    // is propagated through AsyncLocalStorage in agent/runner.js — do NOT
+    // mirror it here, because gatewayContext is a shared mutable singleton
+    // and concurrent runs would overwrite each other's tenant id mid-turn.
     setGatewayContext({
       gateway: this.gateway,
       currentPlatform: platform,
       currentChatId: chatId,
-      currentSessionKey: sessionKey,
-      currentComposioUserId: composioUserId
+      currentSessionKey: sessionKey
     })
 
     // Build system prompt

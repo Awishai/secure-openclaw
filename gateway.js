@@ -68,13 +68,26 @@ class Gateway {
 
   /**
    * Returns an mcpServers config object whose `composio` entry is scoped to the
-   * given Composio entity (= awish.ai user_id, or the global agentId for
-   * non-awish adapters). Sessions are cached so repeat calls are cheap.
+   * given Composio entity (= awish.ai user_id). Sessions are cached so repeat
+   * calls are cheap.
+   *
+   * In strict mode (OPENCLAW_REQUIRE_USER_ID=true, the production default) a
+   * null/empty composioUserId throws — we refuse to fall back to a shared
+   * agent-wide session because that path mixed tenants on 20 May 2026.
+   *
    * @param {string|null} composioUserId
    * @returns {Promise<object>}
    */
   async getComposioMcpServers(composioUserId) {
-    const userId = composioUserId || config.agentId || 'secure-openclaw-user'
+    const strict = (process.env.OPENCLAW_REQUIRE_USER_ID ?? 'true').toLowerCase() !== 'false'
+    if (!composioUserId || typeof composioUserId !== 'string') {
+      if (strict) {
+        throw new Error('[Composio] composioUserId is required (multi-tenant isolation): refusing shared session fallback')
+      }
+      // Dev-only fallback when the operator explicitly disabled the guard.
+      composioUserId = config.agentId || 'secure-openclaw-user'
+    }
+    const userId = composioUserId
     if (!this._composioSessionCache) this._composioSessionCache = new Map()
 
     let cached = this._composioSessionCache.get(userId)
@@ -755,7 +768,24 @@ class Gateway {
       // (webchat path); fall back to the global agentId for adapters that have
       // no end-user concept (Telegram/Signal/iMessage running as a single bot).
       const awishUserId = message?.meta?.userId || null
-      const composioUserId = awishUserId || config.agentId
+      const strict = (process.env.OPENCLAW_REQUIRE_USER_ID ?? 'true').toLowerCase() !== 'false'
+      const isWebChat = platform === 'webchat'
+
+      // Hard rule: when strict mode is on, every webchat message MUST carry a
+      // verified awish.ai user_id. The webchat adapter already enforces this
+      // at the HTTP boundary — this is defence in depth so a bug in the
+      // adapter can't silently degrade tenants to a shared default.
+      if (strict && isWebChat && !awishUserId) {
+        console.error(`[Gateway] REJECTED webchat message without userId (strict mode). sessionId=${message.chatId}`)
+        if (adapter.sendMessage) {
+          try {
+            await adapter.sendMessage(message.chatId, '[error] tenant identity missing; refusing to process this message')
+          } catch (_) { /* ignore */ }
+        }
+        return
+      }
+
+      const composioUserId = awishUserId || (isWebChat ? null : config.agentId)
       const sessionKey = adapter.generateSessionKey(config.agentId, platform, message)
 
       console.log('')
