@@ -4,6 +4,7 @@ import fs from 'fs'
 import path from 'path'
 import os from 'os'
 import { getGatewayContext } from './gateway.js'
+import { generateOAuthUrl } from '../lib/oauth-link.js'
 
 const AUTOMATIONS_FILE = path.join(os.homedir(), 'secure-openclaw', 'automations.json')
 const PENDING_OAUTH_FILE = path.join(os.homedir(), 'secure-openclaw', 'pending-oauth.json')
@@ -272,7 +273,7 @@ export const triggerLocalInterface = {
       },
       {
         name: 'generate_oauth_url',
-        description: 'Generate a working OAuth connection URL for a Composio app. Use this when the user wants to connect a new account (e.g. a different Gmail, Google Calendar, GitHub). Returns a redirectUrl that the user can open in their browser to authorize access. After sending the URL, call register_pending_oauth to track completion.',
+        description: 'Generate a working OAuth connection URL for a Composio app. Use this when the user wants to connect a new account (e.g. a different Gmail, Google Calendar, GitHub). If the app has no auth config yet, one is auto-created using Composio-managed auth — the user does NOT need to visit the Composio dashboard. Returns a redirectUrl that the user can open in their browser to authorize access. After sending the URL, call register_pending_oauth to track completion.',
         input_schema: {
           type: 'object',
           properties: {
@@ -302,42 +303,12 @@ export const triggerLocalInterface = {
   async callTool(name, input) {
     switch (name) {
       case 'generate_oauth_url': {
-        // SDK v0.6.3 requires: authConfigs.list → filter by toolkit.slug → initiate({ authConfigId, userId })
-        const appName = input.app_name.toLowerCase().replace(/\s+/g, '')
-        const composio = automationManager.composio
-        const userId = resolveComposioUserId()
-
-        // Step 1: find the authConfig for this app
-        let authConfigId
-        try {
-          const acRes = await composio.authConfigs.list({})
-          const match = (acRes.items || []).find(i =>
-            i.toolkit?.slug?.toLowerCase() === appName ||
-            i.toolkit?.name?.toLowerCase().includes(appName)
-          )
-          if (!match) {
-            const available = (acRes.items || []).map(i => i.toolkit?.slug).filter(Boolean).join(', ')
-            return JSON.stringify({
-              error: `"${appName}" is not set up in your Composio account.`,
-              instructions: `Go to https://app.composio.dev/integrations and add "${appName}" first, then try again.`,
-              currently_available: available
-            })
-          }
-          authConfigId = match.id
-        } catch (err) {
-          return JSON.stringify({ error: `Failed to list auth configs: ${err.message}` })
-        }
-
-        // Step 2: initiate connection — returns redirectUrl
-        try {
-          const result = await composio.connectedAccounts.initiate({ authConfigId, userId })
-          if (!result.redirectUrl) {
-            return JSON.stringify({ error: 'No redirect URL returned', raw: result })
-          }
-          return JSON.stringify({ redirectUrl: result.redirectUrl, connectedAccountId: result.connectedAccountId, app: appName })
-        } catch (err) {
-          return JSON.stringify({ error: `Failed to initiate connection: ${err.message}` })
-        }
+        const result = await generateOAuthUrl({
+          composio: automationManager.composio,
+          appName: input.app_name,
+          userId: resolveComposioUserId()
+        })
+        return JSON.stringify(result)
       }
       case 'search_trigger_types': {
         const all = await automationManager.composio.triggers.listTypes({ limit: 500 })
