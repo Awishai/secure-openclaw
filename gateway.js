@@ -15,7 +15,7 @@ import SessionManager from './sessions/manager.js'
 import AgentRunner from './agent/runner.js'
 import CommandHandler from './commands/handler.js'
 import { Composio } from '@composio/core'
-import { automationManager, consumePendingOAuth, clearPendingOAuth, getUserTimezone } from './tools/triggers.js'
+import { automationManager, consumePendingOAuthFor, clearPendingOAuthFor, listPendingOAuthUserIds, findCompletedOAuth, getUserTimezone } from './tools/triggers.js'
 
 /**
  * Secure OpenClaw Gateway - Routes messages between messaging platforms and Claude agent
@@ -552,66 +552,51 @@ class Gateway {
   }
 
   /**
-   * Polls for pending OAuth completions every 15 seconds.
-   * When a new connection appears for the registered app, resumes the waiting session.
+   * Polls every 15s for OAuth completions, per-tenant.
+   *
+   * Compared to the old single-baseline design (which suffered from a race
+   * where the baseline was learned AFTER the user finished OAuth, so the
+   * new connection was already in the snapshot and never flagged):
+   *   - One pending file per awish user (no cross-tenant clobber).
+   *   - The baseline connection ids are captured at register-time, not
+   *     here; the poller is now stateless w.r.t. previous connection sets.
+   *   - Each tick iterates every pending user independently.
    */
   setupOAuthPoller() {
-    let knownConnections = new Set()
-    let initialized = false
-
-    const poll = async () => {
-      const pending = consumePendingOAuth()
+    const pollOne = async (userId) => {
+      const pending = consumePendingOAuthFor(userId)
       if (!pending) return
 
-      // Extract the awish user from the registered sessionKey
-      // ("agent:<id>:webchat:user:<awishUser>:dm:<chatId>")
-      const m = (pending.sessionKey || '').match(/user:([^:]+):/)
-      const pollUserId = (m && m[1] && m[1] !== 'anon') ? m[1] : (config.agentId || 'secure-openclaw-user')
-
       try {
-        const res = await this.composio.connectedAccounts.list({ userId: pollUserId })
-        const current = new Set((res.items || []).map(a => `${a.appName}:${a.id}`))
+        const res = await this.composio.connectedAccounts.list({ userId })
+        const completed = findCompletedOAuth(res.items || [], pending)
+        if (!completed) return
 
-        if (!initialized) {
-          knownConnections = current
-          initialized = true
-          return
+        console.log(`[OAuth] ✓ New ${completed.appName} connection for user=${userId}; resuming session ${pending.sessionKey}`)
+        clearPendingOAuthFor(userId)
+
+        const adapter = this.adapters.get(pending.platform)
+        const response = await this.agentRunner.enqueueBackground(
+          pending.sessionKey,
+          `${pending.app} hesabı başarıyla bağlandı. ${pending.resumeMessage}`,
+          pending.platform,
+          pending.chatId,
+          userId
+        )
+        if (response && adapter) {
+          await adapter.sendMessage(pending.chatId, response)
         }
-
-        // Find newly added connections
-        for (const key of current) {
-          if (!knownConnections.has(key)) {
-            const appName = key.split(':')[0]
-            if (appName.toLowerCase().includes(pending.app.toLowerCase()) ||
-                pending.app.toLowerCase().includes(appName.toLowerCase())) {
-              console.log(`[OAuth] ✓ New connection detected for ${appName}, resuming session ${pending.sessionKey}`)
-              clearPendingOAuth()
-              knownConnections = current
-
-              // Resume the waiting session
-              const adapter = this.adapters.get(pending.platform)
-              await this.agentRunner.enqueueBackground(
-                pending.sessionKey,
-                `${pending.app} hesabı başarıyla bağlandı. ${pending.resumeMessage}`,
-                pending.platform,
-                pending.chatId,
-                pollUserId
-              ).then(async response => {
-                if (response && adapter) {
-                  await adapter.sendMessage(pending.chatId, response)
-                }
-              }).catch(err => console.error('[OAuth] Resume error:', err.message))
-              return
-            }
-          }
-        }
-        knownConnections = current
       } catch (err) {
-        // Silently ignore polling errors
+        console.error(`[OAuth] poll error for user=${userId}:`, err.message)
       }
     }
 
-    // Poll every 15 seconds
+    const poll = async () => {
+      const userIds = listPendingOAuthUserIds()
+      if (userIds.length === 0) return
+      await Promise.all(userIds.map(pollOne))
+    }
+
     setInterval(poll, 15000)
   }
 

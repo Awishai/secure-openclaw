@@ -5,9 +5,15 @@ import path from 'path'
 import os from 'os'
 import { resolveTenantUserId } from './tenant-context.js'
 import { generateOAuthUrl } from '../lib/oauth-link.js'
+import {
+  registerPendingOAuthRecord,
+  consumePendingOAuthFor,
+  clearPendingOAuthFor,
+  listPendingOAuthUserIds,
+  findCompletedOAuth
+} from './pending-oauth.js'
 
 const AUTOMATIONS_FILE = path.join(os.homedir(), 'secure-openclaw', 'automations.json')
-const PENDING_OAUTH_FILE = path.join(os.homedir(), 'secure-openclaw', 'pending-oauth.json')
 const USER_TIMEZONE_FILE = path.join(os.homedir(), 'secure-openclaw', 'user-timezone.json')
 
 /**
@@ -357,16 +363,37 @@ export const triggerLocalInterface = {
         return JSON.stringify({ success: true, timezone: tz })
       }
       case 'register_pending_oauth': {
-        const record = {
+        // Tenant-scoped: resolve the awish user from the AsyncLocalStorage
+        // context the runner installed for this turn. Without this we could
+        // not snapshot the right Composio entity's connections.
+        const userId = resolveComposioUserId()
+
+        // Snapshot existing connection ids BEFORE the user clicks the OAuth
+        // link. The poller diffs against this baseline to spot the new one.
+        // Doing this lazily (on first poll) races with users who finish OAuth
+        // faster than the 15s poll cadence and would never detect the new
+        // connection. See tests/unit/pending-oauth.test.js.
+        let baselineConnectionIds = []
+        try {
+          const existing = await automationManager.composio.connectedAccounts.list({ userId })
+          baselineConnectionIds = (existing.items || []).map(a => a.id).filter(Boolean)
+        } catch (err) {
+          console.error('[register_pending_oauth] baseline list failed:', err.message)
+        }
+
+        registerPendingOAuthRecord({
+          userId,
           app: input.app,
           sessionKey: input.session_key,
           chatId: input.chat_id,
           platform: input.platform,
           resumeMessage: input.resume_message,
-          registeredAt: Date.now()
-        }
-        fs.writeFileSync(PENDING_OAUTH_FILE, JSON.stringify(record, null, 2))
-        return JSON.stringify({ success: true, message: `Registered pending OAuth for ${input.app}. System will auto-resume when connected.` })
+          baselineConnectionIds
+        })
+        return JSON.stringify({
+          success: true,
+          message: `Registered pending OAuth for ${input.app}. System will auto-resume when connected.`
+        })
       }
       default:
         return JSON.stringify({ error: `Unknown tool: ${name}` })
@@ -374,24 +401,12 @@ export const triggerLocalInterface = {
   }
 }
 
-/**
- * Read and clear pending OAuth record. Returns null if none.
- */
-export function consumePendingOAuth() {
-  try {
-    if (!fs.existsSync(PENDING_OAUTH_FILE)) return null
-    const record = JSON.parse(fs.readFileSync(PENDING_OAUTH_FILE, 'utf-8'))
-    // Only valid for 30 minutes
-    if (Date.now() - record.registeredAt > 30 * 60 * 1000) {
-      fs.unlinkSync(PENDING_OAUTH_FILE)
-      return null
-    }
-    return record
-  } catch {
-    return null
-  }
-}
-
-export function clearPendingOAuth() {
-  try { if (fs.existsSync(PENDING_OAUTH_FILE)) fs.unlinkSync(PENDING_OAUTH_FILE) } catch {}
+// Re-export the per-tenant pending-OAuth API so existing callers (gateway,
+// tests) can keep their import path stable while internals live in the
+// dedicated module.
+export {
+  consumePendingOAuthFor,
+  clearPendingOAuthFor,
+  listPendingOAuthUserIds,
+  findCompletedOAuth
 }
