@@ -45,12 +45,17 @@ export function getWhatsappQrPayload() {
     }
   }
   if (s.state === 'awaiting_scan') {
+    // Default to the awish.ai api-server proxy path. Operators running the
+    // standalone webchat at port 4097 can set WHATSAPP_QR_URL_PREFIX='' to
+    // get the local `/whatsapp/qr.png` route instead.
+    const prefix = (process.env.WHATSAPP_QR_URL_PREFIX ?? '/api/openclaw').replace(/\/$/, '')
+    const qrUrl = `${prefix}/whatsapp/qr.png`
     return {
       success: true,
       state: 'awaiting_scan',
-      qr_url: '/whatsapp/qr.png',
+      qr_url: qrUrl,
       expires_in_seconds: 20,
-      instructions: 'Open /whatsapp/qr.png in your chat browser tab and scan it from WhatsApp → Settings → Linked Devices. The code rotates every ~20s; refresh if it expires.'
+      instructions: `Embed this QR in your reply as a markdown image so the chat client renders it inline: \`![WhatsApp QR](${qrUrl}?t=<unix-ms>)\`. Tell the user: WhatsApp → Settings → Linked Devices → Link a Device, then scan. The code rotates every ~20s; if it expires, call get_whatsapp_qr again.`
     }
   }
   return {

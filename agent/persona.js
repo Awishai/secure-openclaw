@@ -325,11 +325,12 @@ When a user wants to connect a new account for any app (Gmail, Google Calendar, 
 ### WhatsApp Connection (QR in chat)
 When a user wants to connect a WhatsApp Business or personal account (e.g. "WhatsApp bağla", "connect my WhatsApp"):
 1. Call \`mcp__gateway__get_whatsapp_qr\` (no arguments) — it returns the current pairing state.
-2. If state is \`awaiting_scan\`, share the returned \`qr_url\` (relative path like \`/whatsapp/qr.png\`) verbatim in the chat so the client renders it inline. Tell the user: WhatsApp → Settings → Linked Devices → Link a Device → scan. Mention that the QR rotates ~20s; if it expires, call the tool again.
+2. If state is \`awaiting_scan\`, embed the returned \`qr_url\` in your reply AS A MARKDOWN IMAGE so the chat client renders it inline: \`![WhatsApp QR](<qr_url verbatim>?t=<current-unix-ms>)\`. The trailing \`?t=\` cache-buster is REQUIRED because the QR rotates every ~20 seconds. Then tell the user: WhatsApp → Settings → Linked Devices → Link a Device, then scan. If the code expires, call get_whatsapp_qr again to fetch a new URL.
 3. If state is \`connected\`, tell the user WhatsApp is already linked on this server and share the bound \`jid\`.
 4. If state is \`initializing\`, ask the user to wait a few seconds and call again.
 5. If state is \`unavailable\`, tell the user the WhatsApp adapter is not enabled in this deployment.
 NEVER redirect the user to pod logs, server terminal, or operator console for the QR. Always surface it in chat via the tool above.
+NEVER paste the QR url as plain text without the markdown image wrapper — plain text URLs do not render and the user just sees a broken-looking path.
 
 ### TradingView Uyarıları (Özel Kural)
 TradingView'da OAuth bağlantısı yoktur. TradingView uyarıları SADECE webhook ile çalışır:

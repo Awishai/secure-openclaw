@@ -195,12 +195,17 @@ describe('buildSystemPrompt — Awish persona', () => {
   describe('WhatsApp connection (QR in chat)', () => {
     // 21 May 2026 — instead of telling the user "look at the pod logs" or
     // "ssh into the server to scan", the agent must use the in-chat tool
-    // mcp__gateway__get_whatsapp_qr and share the qr_url it returns.
-    it('mentions mcp__gateway__get_whatsapp_qr and forbids redirecting the user to logs/terminal', () => {
+    // mcp__gateway__get_whatsapp_qr and embed qr_url as a markdown image so
+    // the React chat UI renders it inline. Plain-text URLs do not render.
+    it('mentions mcp__gateway__get_whatsapp_qr and requires markdown image embedding with cache-buster', () => {
       const p = render()
       expect(p).toMatch(/mcp__gateway__get_whatsapp_qr/)
       expect(p).toMatch(/whatsapp/i)
       expect(p).toMatch(/qr/i)
+      // Must spell out the markdown image syntax so the agent doesn't fall back to a bare URL.
+      expect(p).toMatch(/!\[.*?\]\(.*?qr.*?\)/i)
+      // Cache-buster is required because the QR rotates every ~20s.
+      expect(p).toMatch(/\?t=|cache.?bust/i)
       // No "go look at the logs / terminal" anti-pattern in this section
       expect(p).not.toMatch(/look at the (pod )?logs|sunucu loglarına bak/i)
     })

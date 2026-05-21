@@ -70,7 +70,7 @@ describe('gateway tool get_whatsapp_qr', () => {
   })
 
   describe('when the adapter reports awaiting_scan', () => {
-    it('returns state=awaiting_scan with the qr_url that the chat client can render', async () => {
+    it('returns state=awaiting_scan with a public qr_url and an instruction to embed it as a markdown image', async () => {
       const adapter = {
         getQrState: () => ({ state: 'awaiting_scan', qrString: '1@abc,123,xx==,yy==', jid: null, lid: null })
       }
@@ -78,9 +78,28 @@ describe('gateway tool get_whatsapp_qr', () => {
       const parsed = JSON.parse(await gatewayLocalInterface.callTool('get_whatsapp_qr', {}))
       expect(parsed.success).toBe(true)
       expect(parsed.state).toBe('awaiting_scan')
-      expect(parsed.qr_url).toBe('/whatsapp/qr.png')
+      // Default prefix targets the awish.ai api-server proxy so the chat
+      // client (which is NOT the openclaw webchat) can fetch the PNG.
+      expect(parsed.qr_url).toBe('/api/openclaw/whatsapp/qr.png')
       expect(typeof parsed.expires_in_seconds).toBe('number')
-      expect(parsed.instructions).toMatch(/scan|tara/i)
+      expect(parsed.instructions).toMatch(/markdown image|!\[/i)
+      expect(parsed.instructions).toMatch(/cache.?bust|\?t=/i)
+    })
+
+    it('honours WHATSAPP_QR_URL_PREFIX override so the standalone webchat can ship /whatsapp/qr.png directly', async () => {
+      const prev = process.env.WHATSAPP_QR_URL_PREFIX
+      process.env.WHATSAPP_QR_URL_PREFIX = ''
+      try {
+        const adapter = {
+          getQrState: () => ({ state: 'awaiting_scan', qrString: 'x', jid: null, lid: null })
+        }
+        setGatewayContext({ gateway: makeFakeGateway(adapter) })
+        const parsed = JSON.parse(await gatewayLocalInterface.callTool('get_whatsapp_qr', {}))
+        expect(parsed.qr_url).toBe('/whatsapp/qr.png')
+      } finally {
+        if (prev === undefined) delete process.env.WHATSAPP_QR_URL_PREFIX
+        else process.env.WHATSAPP_QR_URL_PREFIX = prev
+      }
     })
   })
 
