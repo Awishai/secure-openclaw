@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed — WhatsApp pairing tool unreachable on Bedrock (P1)
+**Reported 21 May 2026 23:50** — clicking "WhatsApp bağla" on
+`awish.ai/chat` produced the agent reply *"Gateway sistemi aktif değil"*
+even though the openclaw pod was healthy and the WhatsApp adapter was
+running.
+
+Root cause: the persona (`agent/persona.js`) instructs the model to call
+`mcp__gateway__get_whatsapp_qr` — the spelling the Claude Agent SDK uses
+for in-process MCP tools. `BedrockProvider._registerMcpTools` was
+registering the same tool under its raw, unprefixed name
+(`get_whatsapp_qr`), so when the model obeyed the persona on Bedrock the
+lookup missed, the call fell through to `_executeBuiltinTool`, and the
+provider threw `Unknown MCP tool: mcp__gateway__get_whatsapp_qr`. The
+agent paraphrased that error into the user-facing message.
+
+Fix: in-process MCP tools are now advertised to the model under
+`mcp__<serverName>__<toolName>` (matching SDK behaviour), and
+`_executeMcpTool` strips the prefix before dispatching so the local
+interface's `callTool(name, …)` still sees the original name.
+
+- Regression test: `tests/unit/bedrock-in-process-tool-prefix.test.js`
+- Files touched: `providers/bedrock-provider.js`
+
 ### Security — Cross-tenant connected-account leak via SDK list bug (P0)
 **Severity: critical.** Reported 20 May 2026 with a Composio dashboard
 screenshot showing one user could see another awish user's Gmail

@@ -103,13 +103,24 @@ export class BedrockProvider extends BaseProvider {
 
     for (const [serverName, cfg] of Object.entries(mcpServers)) {
       // ── In-process server: has a listTools() method ──────────────────────
+      // Tools are advertised to the model under `mcp__<serverName>__<toolName>`
+      // to match how the Claude Agent SDK exposes in-process MCP servers — the
+      // persona (agent/persona.js) hard-codes that spelling, so any drift here
+      // produces "Unknown MCP tool" failures the agent paraphrases as
+      // "Gateway sistemi aktif değil" (incident 21 May 2026, awish.ai/chat).
       if (typeof cfg.listTools === 'function') {
         try {
           const tools = await cfg.listTools()
           for (const tool of tools) {
-            this._mcpTools.set(tool.name, { ...tool, _localInterface: cfg })
+            const prefixedName = `mcp__${serverName}__${tool.name}`
+            this._mcpTools.set(prefixedName, {
+              ...tool,
+              name: prefixedName,
+              _localInterface: cfg,
+              _originalName: tool.name
+            })
           }
-          console.log(`[Bedrock] Registered ${tools.length} in-process tools from "${serverName}"`)
+          console.log(`[Bedrock] Registered ${tools.length} in-process tools from "${serverName}" (prefixed mcp__${serverName}__*)`)
         } catch (err) {
           console.warn(`[Bedrock] Could not list in-process tools from "${serverName}": ${err.message}`)
         }
@@ -192,8 +203,12 @@ export class BedrockProvider extends BaseProvider {
     }
 
     // ── In-process tool — call handler directly ───────────────────────────
+    // Local interfaces (e.g. gatewayLocalInterface.callTool) only know the
+    // ORIGINAL tool name. Strip the `mcp__<serverName>__` prefix before
+    // dispatching so the handler's switch/case still matches.
     if (tool._localInterface) {
-      const result = await tool._localInterface.callTool(toolName, toolInput)
+      const callName = tool._originalName || toolName
+      const result = await tool._localInterface.callTool(callName, toolInput)
       return typeof result === 'string' ? result : JSON.stringify(result)
     }
 
