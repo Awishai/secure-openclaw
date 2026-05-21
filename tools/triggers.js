@@ -420,7 +420,12 @@ export const triggerLocalInterface = {
           id: a.id,
           app: a.appName || (a.toolkit && a.toolkit.slug) || 'unknown',
           status: a.status,
-          createdAt: a.createdAt
+          createdAt: a.createdAt,
+          // authConfigId surfaces the Composio auth_config the connection lives
+          // under. Lets the agent (and the user reading the agent's reply) tell
+          // two connections of the same app apart when there are duplicates
+          // (e.g. two Gmail accounts under the same entity).
+          authConfigId: a.authConfigId || a.integrationId || null
         }))
         return JSON.stringify({ count: trimmed.length, accounts: trimmed })
       }

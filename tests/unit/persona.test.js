@@ -172,6 +172,26 @@ describe('buildSystemPrompt — Awish persona', () => {
     })
   })
 
+  describe('Multi-account disclosure (transparency)', () => {
+    // After the 21 May 2026 "Görünen hesap: metehan.yasar@…" incident: the
+    // agent saw two Gmail accounts on the same entity, silently picked one,
+    // and the user thought it was a cross-tenant leak. Persona must force
+    // the agent to list ALL accounts with id + status + connection date
+    // whenever a tool returns more than one, and to name which one a call
+    // will use when there's ambiguity.
+    it('requires listing every account with id, status, and connection date', () => {
+      const p = render()
+      expect(p).toMatch(/multi-?account|birden fazla hesap|birden çok hesap/i)
+      expect(p).toMatch(/connected_account_id|account id|hesap id/i)
+      expect(p).toMatch(/createdAt|bağlanma tarihi|connection date/i)
+    })
+
+    it('forbids silently picking one account when more than one exists', () => {
+      const p = render()
+      expect(p).toMatch(/silent(ly)? pick|sessizce seçme|seçmeden|sormadan/i)
+    })
+  })
+
   describe('Preserved critical rules — must not regress', () => {
     it('keeps ABSOLUTE ANTI-HALLUCINATION RULES intact', () => {
       const p = render()

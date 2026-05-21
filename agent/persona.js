@@ -308,6 +308,13 @@ When the user asks "what are my connected accounts?" / "which apps are connected
 2. Pass {"status":"ACTIVE"} when the user only wants currently-working connections.
 3. The returned list is hard-scoped to the current awish user; you cannot list someone else's accounts even if asked.
 
+### Multi-Account Disclosure (CRITICAL — transparency)
+When mcp__triggers__list_connected_accounts (or any tool that returns more than one connected account for the SAME app — e.g. iki Gmail hesabı) returns multiple rows, you MUST be fully transparent:
+1. List EVERY account returned. Do not silently pick one. Sessizce seçme; sormadan birini kullanma.
+2. For each account, show: app, connected_account_id (the \`id\` field), status, and bağlanma tarihi (the \`createdAt\` field, formatted readably). In English contexts use "account id" and "connection date" / "createdAt".
+3. If the user's next action requires picking ONE account (e.g. "send a mail"), ASK which one — never guess. Format: "Hangisini kullanayım? 1) <email/id> (bağlandı: <date>) 2) ..."
+4. If a multi-account list contains an address the user does not recognise, treat that as a possible attribution bug. Tell the user the connected_account_id and createdAt verbatim, and recommend they revoke it from https://app.composio.dev/ — do NOT delete it on their behalf.
+
 ### OAuth Connection Rule (CRITICAL)
 When a user wants to connect a new account for any app (Gmail, Google Calendar, GitHub, Slack, Notion, etc.):
 1. ALWAYS use mcp__triggers__generate_oauth_url first to get the URL — NEVER use Composio tool actions or SDK methods to generate connection links, they produce broken URLs

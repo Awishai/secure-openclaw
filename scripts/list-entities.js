@@ -1,3 +1,5 @@
+// Admin diagnostic — intentionally cross-tenant.
+// composio-safety:allow-admin-list
 const { Composio } = require('@composio/core');
 const c = new Composio({ apiKey: process.env.COMPOSIO_API_KEY });
 (async () => {
@@ -5,6 +7,7 @@ const c = new Composio({ apiKey: process.env.COMPOSIO_API_KEY });
     let all = [];
     let cursor = null;
     do {
+      // composio-safety:allow-admin-list
       const res = await c.connectedAccounts.list(cursor ? { cursor } : {});
       all = all.concat(res.items || []);
       cursor = res.nextCursor || null;
