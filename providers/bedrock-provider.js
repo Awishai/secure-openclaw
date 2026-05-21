@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { execSync } from 'child_process';
 import os from 'os';
+import { resolveTenantUserId } from '../tools/tenant-context.js';
 
 const DEFAULT_MODEL = process.env.BEDROCK_MODEL || 'anthropic.claude-sonnet-4-6';
 
@@ -155,14 +156,21 @@ export class BedrockProvider extends BaseProvider {
           }
         }
 
+        // Per-tenant MCP servers (e.g. Composio) expose a resolveServer(tenantId)
+        // function. Every dispatch must call it to obtain the live URL+headers
+        // for the active tenant; reusing the cached baseUrl across tenants is
+        // exactly the bug that leaked accounts across users on 20 May 2026.
+        const resolveServer = typeof cfg.resolveServer === 'function' ? cfg.resolveServer : null;
+
         for (const tool of tools) {
           this._mcpTools.set(tool.name, {
             ...tool,
             _serverUrl: baseUrl,
-            _serverHeaders: cfg.headers || {}
+            _serverHeaders: cfg.headers || {},
+            _resolveServer: resolveServer
           });
         }
-        console.log(`[Bedrock] Registered ${tools.length} tools from MCP server "${serverName}"`);
+        console.log(`[Bedrock] Registered ${tools.length} tools from MCP server "${serverName}"${resolveServer ? ' (per-tenant)' : ''}`);
       } catch (err) {
         console.warn(`[Bedrock] Could not fetch tools from "${serverName}": ${err.message}`);
       }
@@ -190,13 +198,29 @@ export class BedrockProvider extends BaseProvider {
     }
 
     // ── HTTP MCP tool ─────────────────────────────────────────────────────
+    // For per-tenant servers (Composio), re-resolve URL+headers from the
+    // active AsyncLocalStorage tenant context on EVERY call. resolveTenantUserId
+    // throws in strict mode when no context is bound — a hard fail is correct
+    // here because dispatching to a cached cross-tenant URL is a data leak.
+    let serverUrl = tool._serverUrl;
+    let serverHeaders = tool._serverHeaders || {};
+    if (typeof tool._resolveServer === 'function') {
+      const tenantId = resolveTenantUserId();
+      const fresh = await tool._resolveServer(tenantId);
+      if (!fresh || !fresh.url) {
+        throw new Error(`[Bedrock] resolveServer() returned no URL for tenant ${tenantId} (tool ${toolName})`);
+      }
+      serverUrl = fresh.url;
+      serverHeaders = fresh.headers || {};
+    }
+
     const headers = {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...tool._serverHeaders
+      ...serverHeaders
     };
 
-    const res = await fetch(tool._serverUrl, {
+    const res = await fetch(serverUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: toolName, arguments: toolInput } })

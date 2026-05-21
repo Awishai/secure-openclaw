@@ -105,9 +105,33 @@ class Gateway {
       }
     }
 
+    // resolveServer() is the contract the bedrock provider calls on EVERY
+    // tool dispatch to get the live per-tenant URL+headers. We keep `url`
+    // and `headers` populated for backward compatibility (tools/list discovery
+    // and legacy providers), but the per-request URL MUST come from this
+    // function — never from the cached pair on the cfg object, which is
+    // tenant-scoped to whichever user happened to register first.
+    const resolveServer = async (tenantId) => {
+      if (!tenantId || typeof tenantId !== 'string') {
+        throw new Error('[Composio] resolveServer requires a tenantId (multi-tenant isolation)')
+      }
+      let entry = this._composioSessionCache.get(tenantId)
+      if (!entry) {
+        const sess = await this.composio.create(tenantId)
+        entry = { url: sess.mcp.url, headers: sess.mcp.headers }
+        this._composioSessionCache.set(tenantId, entry)
+      }
+      return entry
+    }
+
     return {
       ...this.mcpServers,
-      composio: { type: 'http', url: cached.url, headers: cached.headers }
+      composio: {
+        type: 'http',
+        url: cached.url,
+        headers: cached.headers,
+        resolveServer
+      }
     }
   }
 
