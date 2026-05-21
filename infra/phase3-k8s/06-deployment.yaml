@@ -20,7 +20,7 @@ metadata:
     component: gateway
     project: awish-ai
 spec:
-  replicas: 3
+  replicas: 1
   revisionHistoryLimit: 5
   strategy:
     type: RollingUpdate

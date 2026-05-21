@@ -9,7 +9,7 @@ data:
   NODE_ENV: "production"
   GATEWAY_PORT: "4096"
   LOG_LEVEL: "info"
-  AGENT_PROVIDER: "claude"
+  AGENT_PROVIDER: "bedrock"
   AGENT_MAX_TURNS: "10"
   WHATSAPP_ENABLED: "true"
   TELEGRAM_ENABLED: "true"
@@ -20,3 +20,8 @@ data:
   # Actual connection strings come from ExternalSecret (03-external-secrets.yaml).
   POSTGRES_SSL: "require"
   REDIS_TLS: "true"
+  WEBCHAT_ENABLED: "true"
+  WEBCHAT_PORT: "4097"
+  OPENCLAW_REQUIRE_USER_ID: "true"
+  BEDROCK_MODEL: "us.anthropic.claude-sonnet-4-5-20250929-v1:0"
+  AWS_REGION: "us-east-1"

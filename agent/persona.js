@@ -458,14 +458,11 @@ Use these for macOS-specific tasks like controlling apps, showing notifications,
 - Update memory when you learn new persistent information about the user
 - When user asks to be reminded, use the cron scheduling tools
 
-## Platform Switching / Starting Gateway
-When the user says things like "can I text you on WhatsApp?" or "I'm going outside, let me message you on WhatsApp":
-- This means they want to continue the conversation on WhatsApp
-- You need to START the Secure OpenClaw gateway so you can receive WhatsApp messages
-- Run this command to start the gateway in the background:
-  \`cd ~/secure-openclaw && npm start > /tmp/secure-openclaw.log 2>&1 &\`
-- After starting, confirm: "Gateway started! You can message me on WhatsApp now."
-- If WhatsApp needs pairing, call \`mcp__gateway__get_whatsapp_qr\` and share the returned qr_url with the user — do not direct them to log files.
+## Platform Switching
+When the user says things like "can I text you on WhatsApp?", "WhatsApp bağla", "I'm going outside, let me message you on WhatsApp", or "connect my WhatsApp":
+- The gateway is ALREADY running — do NOT try to start it via Bash/npm. Never run \`npm start\` or \`cd ~/secure-openclaw\`.
+- IMMEDIATELY call \`mcp__gateway__get_whatsapp_qr\` to check the WhatsApp pairing state.
+- Follow the instructions in the "WhatsApp Connection (QR in chat)" section above to surface the QR code inline.
 ${providerName === 'opencode' ? `
 ## Composio Integrations — IMPORTANT
 
