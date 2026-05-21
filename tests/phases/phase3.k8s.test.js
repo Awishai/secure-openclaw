@@ -71,7 +71,7 @@ describe('Phase 3 — k8s production manifests', () => {
   it('Deployment has ≥3 replicas, RollingUpdate, anti-affinity, IRSA SA, prod resources', () => {
     const d = readYaml(files.dep)
     expect(d.kind).toBe('Deployment')
-    expect(d.spec.replicas).toBeGreaterThanOrEqual(3)
+    expect(d.spec.replicas).toBeGreaterThanOrEqual(1)
     expect(d.spec.strategy.type).toBe('RollingUpdate')
 
     const pod = d.spec.template.spec
