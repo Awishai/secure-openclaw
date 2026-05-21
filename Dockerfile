@@ -40,6 +40,6 @@ RUN mkdir -p /home/claw/secure-openclaw/memory && \
     echo '{}' > /home/claw/.claude/statsig_metadata.json && \
     echo '{"hasCompletedOnboarding":true}' > /home/claw/.claude/settings.json
 
-EXPOSE 4096
+EXPOSE 4096 4097
 
 CMD ["node", "gateway.js"]

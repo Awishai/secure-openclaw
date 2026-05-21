@@ -14,3 +14,7 @@ spec:
       port: 80
       targetPort: gateway
       protocol: TCP
+    - name: webchat
+      port: 4097
+      targetPort: 4097
+      protocol: TCP

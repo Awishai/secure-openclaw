@@ -75,6 +75,9 @@ spec:
             - name: gateway
               containerPort: 4096
               protocol: TCP
+            - name: webchat
+              containerPort: 4097
+              protocol: TCP
           envFrom:
             - configMapRef:
                 name: openclaw-config

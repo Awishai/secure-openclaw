@@ -17,6 +17,7 @@ import CommandHandler from './commands/handler.js'
 import { Composio } from '@composio/core'
 import { automationManager, consumePendingOAuthFor, clearPendingOAuthFor, listPendingOAuthUserIds, findCompletedOAuth, getUserTimezone } from './tools/triggers.js'
 import { listConnectedAccountsFor } from './lib/connected-accounts.js'
+import { renderQrPng } from './lib/whatsapp-qr.js'
 
 /**
  * Secure OpenClaw Gateway - Routes messages between messaging platforms and Claude agent
@@ -897,6 +898,43 @@ class Gateway {
     const port = process.env.PORT || 4096
 
     this.httpServer = http.createServer(async (req, res) => {
+      // ── WhatsApp pairing QR as PNG (api-server proxy target) ────────────
+      // The api-server's openclaw-proxy.js fetches /whatsapp/qr.png through
+      // the K8s Service (port 80 → 4096). This mirrors the same endpoint on
+      // the WebChat adapter (port 4097) but is accessible via the K8s Service.
+      if (req.url === '/whatsapp/qr.png') {
+        const wa = this.adapters.get('whatsapp')
+        if (!wa || typeof wa.getQrState !== 'function') {
+          res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+          res.end('whatsapp adapter unavailable')
+          return
+        }
+        const s = wa.getQrState()
+        if (s.state === 'connected') {
+          res.writeHead(410, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+          res.end('whatsapp already connected')
+          return
+        }
+        if (s.state !== 'awaiting_scan' || !s.qrString) {
+          res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', 'Retry-After': '3' })
+          res.end('qr not ready yet, retry shortly')
+          return
+        }
+        try {
+          const png = await renderQrPng(s.qrString)
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Cache-Control': 'no-store, must-revalidate',
+            'Content-Length': png.length
+          })
+          res.end(png)
+        } catch (err) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' })
+          res.end(`qr render failed: ${err.message}`)
+        }
+        return
+      }
+
       if (req.url === '/qr') {
         const wa = this.adapters.get('whatsapp')
         if (!wa || !wa.latestQr) {
