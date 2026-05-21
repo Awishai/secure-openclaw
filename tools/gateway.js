@@ -11,6 +11,55 @@ let gatewayContext = {
   currentSessionKey: null
 }
 
+/**
+ * Shared implementation of the `get_whatsapp_qr` tool, reused by both the
+ * SDK MCP server (Claude/Anthropic transport) and the local interface
+ * (Bedrock provider). Pure read on the WhatsApp adapter — never mutates.
+ *
+ * @returns {{success: boolean, state: string, jid?: string, qr_url?: string, expires_in_seconds?: number, instructions: string}}
+ */
+export function getWhatsappQrPayload() {
+  const { gateway } = gatewayContext
+  if (!gateway || !gateway.adapters) {
+    return {
+      success: true,
+      state: 'unavailable',
+      instructions: 'WhatsApp is not enabled in this deployment. Ask the operator to enable it before retrying.'
+    }
+  }
+  const adapter = gateway.adapters.get('whatsapp')
+  if (!adapter || typeof adapter.getQrState !== 'function') {
+    return {
+      success: true,
+      state: 'unavailable',
+      instructions: 'WhatsApp adapter is disabled or not loaded in this deployment.'
+    }
+  }
+  const s = adapter.getQrState()
+  if (s.state === 'connected') {
+    return {
+      success: true,
+      state: 'connected',
+      jid: s.jid,
+      instructions: 'WhatsApp is already connected on this server. No QR scan needed.'
+    }
+  }
+  if (s.state === 'awaiting_scan') {
+    return {
+      success: true,
+      state: 'awaiting_scan',
+      qr_url: '/whatsapp/qr.png',
+      expires_in_seconds: 20,
+      instructions: 'Open /whatsapp/qr.png in your chat browser tab and scan it from WhatsApp → Settings → Linked Devices. The code rotates every ~20s; refresh if it expires.'
+    }
+  }
+  return {
+    success: true,
+    state: 'initializing',
+    instructions: 'WhatsApp adapter is starting up. Wait a few seconds and call get_whatsapp_qr again.'
+  }
+}
+
 export function setGatewayContext(ctx) {
   gatewayContext = { ...gatewayContext, ...ctx }
 }
@@ -173,6 +222,13 @@ export function createGatewayMcpServer() {
           const successful = results.filter(r => r.success).length
           return { success: true, sent: successful, failed: results.length - successful, results }
         }
+      ),
+
+      tool(
+        'get_whatsapp_qr',
+        'Get the current WhatsApp pairing QR code so the user can connect a WhatsApp Business or personal account from the chat. Returns a relative qr_url the chat client can render inline. Idempotent and read-only.',
+        {},
+        async () => getWhatsappQrPayload()
       )
     ]
   })
@@ -245,6 +301,11 @@ export const gatewayLocalInterface = {
           },
           required: ['targets', 'message']
         }
+      },
+      {
+        name: 'get_whatsapp_qr',
+        description: 'Get the current WhatsApp pairing QR code so the user can connect a WhatsApp Business or personal account from the chat. Returns a relative qr_url the chat client can render inline.',
+        input_schema: { type: 'object', properties: {} }
       }
     ]
   },
@@ -310,6 +371,9 @@ export const gatewayLocalInterface = {
         }
         const successful = results.filter(r => r.success).length
         return JSON.stringify({ success: true, sent: successful, failed: results.length - successful, results })
+      }
+      case 'get_whatsapp_qr': {
+        return JSON.stringify(getWhatsappQrPayload())
       }
       default:
         throw new Error(`Unknown gateway tool: ${name}`)

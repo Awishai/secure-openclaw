@@ -5,6 +5,8 @@ import { dirname, join } from 'path'
 import { randomUUID } from 'crypto'
 import BaseAdapter from './base.js'
 import { verifyIdentityToken } from '../lib/identity.js'
+import { renderQrPng } from '../lib/whatsapp-qr.js'
+import { getGatewayContext } from '../tools/gateway.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -75,7 +77,7 @@ export default class WebChatAdapter extends BaseAdapter {
     const corsOrigin = this.config.corsOrigin || '*'
     const secret = this.config.secret || null
 
-    this.server = http.createServer((req, res) => {
+    this.server = http.createServer(async (req, res) => {
       // ── CORS preflight ──────────────────────────────────────────────────────
       res.setHeader('Access-Control-Allow-Origin', corsOrigin)
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
@@ -110,6 +112,59 @@ export default class WebChatAdapter extends BaseAdapter {
         } catch (err) {
           res.writeHead(500, { 'Content-Type': 'text/plain' })
           res.end('chat.html not found')
+        }
+        return
+      }
+
+      // ── WhatsApp pairing QR (PNG) ───────────────────────────────────────────
+      // Mirrors the auth posture of /events and /message: WEBCHAT_SECRET (above)
+      // already gates everything; on top of that we require the identity bearer
+      // when configured, so a leaked URL alone cannot hijack pairing.
+      if (req.method === 'GET' && url.pathname === '/whatsapp/qr.png') {
+        if (IDENTITY_SECRET) {
+          const token = extractBearer(req.headers['authorization'])
+          if (!token) {
+            res.writeHead(401, { 'Content-Type': 'text/plain' })
+            res.end('identity bearer required')
+            return
+          }
+          try {
+            verifyIdentityToken(token, { audience: 'openclaw', secret: IDENTITY_SECRET })
+          } catch (err) {
+            res.writeHead(401, { 'Content-Type': 'text/plain' })
+            res.end(`invalid identity token: ${err.message}`)
+            return
+          }
+        }
+        const gw = getGatewayContext().gateway
+        const wa = gw && gw.adapters ? gw.adapters.get('whatsapp') : null
+        if (!wa || typeof wa.getQrState !== 'function') {
+          res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+          res.end('whatsapp adapter unavailable')
+          return
+        }
+        const s = wa.getQrState()
+        if (s.state === 'connected') {
+          res.writeHead(410, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' })
+          res.end('whatsapp already connected')
+          return
+        }
+        if (s.state !== 'awaiting_scan' || !s.qrString) {
+          res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store', 'Retry-After': '3' })
+          res.end('qr not ready yet, retry shortly')
+          return
+        }
+        try {
+          const png = await renderQrPng(s.qrString)
+          res.writeHead(200, {
+            'Content-Type': 'image/png',
+            'Cache-Control': 'no-store, must-revalidate',
+            'Content-Length': png.length
+          })
+          res.end(png)
+        } catch (err) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' })
+          res.end(`qr render failed: ${err.message}`)
         }
         return
       }

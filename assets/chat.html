@@ -244,10 +244,31 @@
   let reconnectDelay = 1000
 
   // ── UI helpers ───────────────────────────────────────────────────────────────
+  // Allow-list of relative paths whose mention in agent output we render as
+  // inline images. Kept tiny on purpose: never auto-render arbitrary URLs (XSS /
+  // tracking-pixel risk). Only paths the agent itself controls land here.
+  const INLINE_IMAGE_PATHS = ['/whatsapp/qr.png']
+
+  function appendInlineImagesIfAny(parentEl, text) {
+    for (const path of INLINE_IMAGE_PATHS) {
+      if (text.includes(path)) {
+        const img = document.createElement('img')
+        // cache-buster so each render fetches the freshly rotated QR
+        img.src = path + '?t=' + Date.now()
+        img.alt = path
+        img.style.cssText = 'display:block;margin-top:8px;max-width:280px;border:1px solid #ddd;border-radius:6px'
+        parentEl.appendChild(img)
+      }
+    }
+  }
+
   function addMsg(role, text) {
     const el = document.createElement('div')
     el.className = `msg ${role}`
     el.textContent = text
+    if (role === 'agent' || role === 'bot' || role === 'assistant') {
+      appendInlineImagesIfAny(el, text)
+    }
     messagesEl.appendChild(el)
     messagesEl.scrollTop = messagesEl.scrollHeight
     return el

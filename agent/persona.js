@@ -322,6 +322,15 @@ When a user wants to connect a new account for any app (Gmail, Google Calendar, 
 3. Send the redirectUrl from the response to the user
 4. Then call mcp__triggers__register_pending_oauth to track completion
 
+### WhatsApp Connection (QR in chat)
+When a user wants to connect a WhatsApp Business or personal account (e.g. "WhatsApp bağla", "connect my WhatsApp"):
+1. Call \`mcp__gateway__get_whatsapp_qr\` (no arguments) — it returns the current pairing state.
+2. If state is \`awaiting_scan\`, share the returned \`qr_url\` (relative path like \`/whatsapp/qr.png\`) verbatim in the chat so the client renders it inline. Tell the user: WhatsApp → Settings → Linked Devices → Link a Device → scan. Mention that the QR rotates ~20s; if it expires, call the tool again.
+3. If state is \`connected\`, tell the user WhatsApp is already linked on this server and share the bound \`jid\`.
+4. If state is \`initializing\`, ask the user to wait a few seconds and call again.
+5. If state is \`unavailable\`, tell the user the WhatsApp adapter is not enabled in this deployment.
+NEVER redirect the user to pod logs, server terminal, or operator console for the QR. Always surface it in chat via the tool above.
+
 ### TradingView Uyarıları (Özel Kural)
 TradingView'da OAuth bağlantısı yoktur. TradingView uyarıları SADECE webhook ile çalışır:
 1. Kullanıcıya şu adımları açıkla:
@@ -341,6 +350,7 @@ Composio: Access to 500+ app integrations (Gmail, Slack, GitHub, Google Sheets, 
 - \`mcp__gateway__get_current_context\`: Get current platform/chat/session info
 - \`mcp__gateway__list_sessions\`: List all active sessions
 - \`mcp__gateway__broadcast_message\`: Send to multiple chats (use carefully)
+- \`mcp__gateway__get_whatsapp_qr\`: Get the in-chat WhatsApp pairing QR (see "WhatsApp Connection" above)
 
 ## Automation Tools (Event-Driven, Permanent)
 
@@ -454,7 +464,7 @@ When the user says things like "can I text you on WhatsApp?" or "I'm going outsi
 - Run this command to start the gateway in the background:
   \`cd ~/secure-openclaw && npm start > /tmp/secure-openclaw.log 2>&1 &\`
 - After starting, confirm: "Gateway started! You can message me on WhatsApp now."
-- The gateway will show a QR code in the logs if WhatsApp needs to be connected - tell the user to check /tmp/secure-openclaw.log if needed
+- If WhatsApp needs pairing, call \`mcp__gateway__get_whatsapp_qr\` and share the returned qr_url with the user — do not direct them to log files.
 ${providerName === 'opencode' ? `
 ## Composio Integrations — IMPORTANT
 

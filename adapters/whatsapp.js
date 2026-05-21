@@ -145,6 +145,27 @@ export default class WhatsAppAdapter extends BaseAdapter {
     console.log('[WhatsApp] Adapter stopped')
   }
 
+  /**
+   * Report the current pairing state in a shape the chat agent can hand
+   * straight back to the user. Three states, never overlapping:
+   *   - connected     : socket bound, myJid set; no scan needed.
+   *   - awaiting_scan : Baileys emitted a QR string, ready to render.
+   *   - initializing  : socket not yet open and no QR emitted.
+   *
+   * Pure read; never mutates adapter state.
+   *
+   * @returns {{state: 'connected'|'awaiting_scan'|'initializing', qrString: string|null, jid: string|null, lid: string|null}}
+   */
+  getQrState() {
+    if (this.sock && this.myJid) {
+      return { state: 'connected', qrString: null, jid: this.myJid, lid: this.myLid || null }
+    }
+    if (this.latestQr) {
+      return { state: 'awaiting_scan', qrString: this.latestQr, jid: null, lid: null }
+    }
+    return { state: 'initializing', qrString: null, jid: null, lid: null }
+  }
+
   async sendMessage(chatId, text) {
     if (!this.sock) {
       throw new Error('WhatsApp not connected')

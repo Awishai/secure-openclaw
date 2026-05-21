@@ -192,6 +192,20 @@ describe('buildSystemPrompt — Awish persona', () => {
     })
   })
 
+  describe('WhatsApp connection (QR in chat)', () => {
+    // 21 May 2026 — instead of telling the user "look at the pod logs" or
+    // "ssh into the server to scan", the agent must use the in-chat tool
+    // mcp__gateway__get_whatsapp_qr and share the qr_url it returns.
+    it('mentions mcp__gateway__get_whatsapp_qr and forbids redirecting the user to logs/terminal', () => {
+      const p = render()
+      expect(p).toMatch(/mcp__gateway__get_whatsapp_qr/)
+      expect(p).toMatch(/whatsapp/i)
+      expect(p).toMatch(/qr/i)
+      // No "go look at the logs / terminal" anti-pattern in this section
+      expect(p).not.toMatch(/look at the (pod )?logs|sunucu loglarına bak/i)
+    })
+  })
+
   describe('Preserved critical rules — must not regress', () => {
     it('keeps ABSOLUTE ANTI-HALLUCINATION RULES intact', () => {
       const p = render()
