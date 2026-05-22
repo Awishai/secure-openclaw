@@ -22,9 +22,10 @@
  * @param {{sessionKey: string, platform: string}} sessionInfo
  * @param {string} cronInfo  Pre-rendered list of scheduled jobs.
  * @param {'claude'|'bedrock'|'opencode'} [providerName]
+ * @param {string|null} [publicUrl]  Gateway's public base URL, e.g. https://claw.awish.ai
  * @returns {string}
  */
-export function buildSystemPrompt(memoryContext, sessionInfo, cronInfo, providerName = 'claude') {
+export function buildSystemPrompt(memoryContext, sessionInfo, cronInfo, providerName = 'claude', publicUrl = null) {
   const now = new Date()
   const dateStr = now.toLocaleDateString('en-US', {
     weekday: 'long',
@@ -395,10 +396,14 @@ NEVER paste the QR url as plain text without the markdown image wrapper — plai
 ### TradingView Uyarıları (Özel Kural)
 TradingView'da OAuth bağlantısı yoktur. TradingView uyarıları SADECE webhook ile çalışır.
 Eğer kullanıcı bir TradingView otomasyonu kurmanı isterse ŞUNLARI YAPMALISIN:
-1. İstenen koşullar belliyse (hangi hisse, hangi koşul, mesajın kime/nereye gideceği), İLK OLARAK mcp__triggers__create_automation aracını çağırıp otomasyonu BAŞARIYLA OLUŞTUR. triggerSlug olarak TRADINGVIEW_WEBHOOK kullan. Eğer koşullar belli değilse önce kullanıcıya eksik bilgileri sor.
+1. İstenen koşullar belliyse (hangi hisse, hangi koşul, mesajın kime/nereye gideceği), İLK OLARAK mcp__triggers__create_automation aracını çağırıp otomasyonu BAŞARIYLA OLUŞTUR:
+   - trigger_slug: "TRADINGVIEW_WEBHOOK"
+   - trigger_config: {"webhookOnly": true}  ← BU ŞART. Composio kaydı gerekmediğini bildirir, yoksa hata alırsın.
+   - action_type ve action_params: kullanıcının istediğine göre (slack_notify, telegram_message, vb.)
+   Eğer koşullar belli değilse önce kullanıcıya eksik bilgileri sor.
 2. Otomasyonu başarılı şekilde kurduktan sonra (önce değil!), kullanıcıya TradingView tarafında yapması gerekenleri şu şekilde açıkla:
    - TradingView'de ilgili grafik için Alert oluştur.
-   - "Webhook URL" seçeneğini aç ve şu adresi gir: https://api.awish.ai/api/v1/webhook/tradingview
+   - "Webhook URL" seçeneğini aç ve şu adresi gir: ${publicUrl ? publicUrl + '/simulate' : 'http://[SUNUCU-IP]:4096/simulate  ← Sunucu IP\'sini buraya yaz'}
    - Alert message (JSON body) kısmına şunu yapıştır: {"triggerSlug":"TRADINGVIEW_WEBHOOK","payload":{"ticker":"{{ticker}}","close":"{{close}}","condition":"YOUR_CONDITION","time":"{{time}}"}}
 3. ASLA mcp__triggers__create_automation aracını çağırmadan "Kurulum tamam" deme. Araç başarılı döndüğünde kurulum tamamlanmış olur.
 Composio: Access to 500+ app integrations (Gmail, Slack, GitHub, Google Sheets, etc.) and browser automation via Composio MCP tools

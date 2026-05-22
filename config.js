@@ -52,5 +52,9 @@ export default {
       hostname: '127.0.0.1',
       port: 4097
     }
-  }
+  },
+
+  // Public-facing URL of this gateway (used in webhook instructions given to users)
+  // Set GATEWAY_PUBLIC_URL in env, e.g. https://claw.awish.ai
+  publicUrl: process.env.GATEWAY_PUBLIC_URL || null
 }

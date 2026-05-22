@@ -3,6 +3,7 @@ import MemoryManager from '../memory/manager.js'
 import { createCronMcpServer, setContext as setCronContext, getScheduler, cronLocalInterface } from '../tools/cron.js'
 import { createGatewayMcpServer, setGatewayContext, gatewayLocalInterface } from '../tools/gateway.js'
 import { createAppleScriptMcpServer } from '../tools/applescript.js'
+import config from '../config.js'
 import { triggerLocalInterface } from '../tools/triggers.js'
 import { getProvider } from '../providers/index.js'
 import { buildSystemPrompt } from './persona.js'
@@ -183,7 +184,7 @@ export default class ClaudeAgent extends EventEmitter {
     // Build system prompt
     const memoryContext = this.memoryManager.getMemoryContext()
     const cronInfo = this.getCronSummary()
-    const systemPrompt = buildSystemPrompt(memoryContext, { sessionKey, platform }, cronInfo, this.providerName)
+    const systemPrompt = buildSystemPrompt(memoryContext, { sessionKey, platform }, cronInfo, this.providerName, config.publicUrl || null)
 
     // Combine all allowed tools
     const allAllowedTools = [...this.allowedTools, ...this.cronTools, ...this.gatewayTools, ...this.applescriptTools]

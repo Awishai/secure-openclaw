@@ -129,9 +129,16 @@ class AutomationManager extends EventEmitter {
 
   /**
    * Create a new automation: creates a Composio trigger instance + saves locally.
+   *
+   * Webhook-only mode: if `triggerConfig.webhookOnly === true`, the automation is
+   * saved locally without registering a Composio trigger. Events must be sent
+   * manually to the `/simulate` endpoint with `{ triggerSlug, payload }`.
+   * This supports external webhook sources like TradingView that have no Composio
+   * OAuth integration.
+   *
    * @param {object} params
-   * @param {string} params.triggerSlug - e.g. GITHUB_STAR_ADDED_EVENT
-   * @param {object} params.triggerConfig - e.g. {owner, repo}
+   * @param {string} params.triggerSlug - e.g. GITHUB_STAR_ADDED_EVENT or TRADINGVIEW_WEBHOOK
+   * @param {object} params.triggerConfig - e.g. {owner, repo} or {webhookOnly: true}
    * @param {object} params.action - {type, ...actionParams}
    * @param {string} [params.description]
    * @param {string} [params.userId]
@@ -140,18 +147,28 @@ class AutomationManager extends EventEmitter {
     const { triggerSlug, triggerConfig, action, description, userId: explicitUserId, timezone } = params
     const userId = explicitUserId || resolveComposioUserId()
 
-    const result = await this.composio.triggers.create(userId, triggerSlug, { triggerConfig })
+    // Webhook-only: skip Composio registration, generate a local trigger ID
+    const isWebhookOnly = triggerConfig?.webhookOnly === true
+    let triggerId
+    if (isWebhookOnly) {
+      triggerId = `webhook_${triggerSlug.toLowerCase()}_${Date.now()}`
+      console.log(`[Automations] Webhook-only mode: skipping Composio registration for ${triggerSlug}`)
+    } else {
+      const result = await this.composio.triggers.create(userId, triggerSlug, { triggerConfig })
+      triggerId = result.triggerId
+    }
 
     const id = this.generateId()
     const automation = {
       id,
-      triggerId: result.triggerId,
+      triggerId,
       triggerSlug,
       triggerConfig,
       userId,
       action,
       timezone: timezone || getUserTimezone(),
       description: description || `${triggerSlug} → ${action.type}`,
+      webhookOnly: isWebhookOnly,
       createdAt: Date.now()
     }
 
@@ -159,8 +176,8 @@ class AutomationManager extends EventEmitter {
     this.saveAutomations()
     this.emit('created', automation)
 
-    console.log(`[Automations] Created: ${automation.description} (trigger: ${result.triggerId})`)
-    return { success: true, id, triggerId: result.triggerId }
+    console.log(`[Automations] Created: ${automation.description} (trigger: ${triggerId})`)
+    return { success: true, id, triggerId, webhookOnly: isWebhookOnly }
   }
 
   list() {
@@ -182,11 +199,13 @@ class AutomationManager extends EventEmitter {
     const automation = this.automations.get(id)
     if (!automation) return { success: false, error: 'Automation not found' }
 
-    try {
-      await this.composio.triggers.delete(automation.userId, automation.triggerId)
-    } catch (err) {
-      // Trigger may already be gone on Composio side — still remove locally
-      console.warn(`[Automations] Could not remove trigger ${automation.triggerId} from Composio:`, err.message)
+    if (!automation.webhookOnly) {
+      try {
+        await this.composio.triggers.delete(automation.userId, automation.triggerId)
+      } catch (err) {
+        // Trigger may already be gone on Composio side — still remove locally
+        console.warn(`[Automations] Could not remove trigger ${automation.triggerId} from Composio:`, err.message)
+      }
     }
 
     this.automations.delete(id)
@@ -223,7 +242,7 @@ export const triggerLocalInterface = {
       },
       {
         name: 'create_automation',
-        description: 'Create a permanent event-driven automation. When an event fires (e.g. GitHub star added, new email, etc.), automatically execute an action (e.g. send Slack message). Persists across restarts. Use COMPOSIO_SEARCH_TOOLS to find the correct trigger_slug first.',
+        description: 'Create a permanent event-driven automation. When an event fires (e.g. GitHub star added, new email, etc.), automatically execute an action (e.g. send Slack message). Persists across restarts. Use COMPOSIO_SEARCH_TOOLS to find the correct trigger_slug first. For external webhook sources without Composio support (e.g. TradingView, custom webhooks), set trigger_config.webhookOnly=true — the automation is saved locally and fires when a POST is sent to /simulate with the matching triggerSlug.',
         input_schema: {
           type: 'object',
           properties: {
@@ -233,7 +252,7 @@ export const triggerLocalInterface = {
             },
             trigger_config: {
               type: 'object',
-              description: 'Trigger config required by the trigger type, e.g. {"owner": "altantopbas", "repo": "PDF_QA_RAG"}'
+              description: 'Trigger config required by the trigger type, e.g. {"owner": "altantopbas", "repo": "PDF_QA_RAG"}. For webhook-only automations (no Composio support), pass {"webhookOnly": true} to skip Composio registration.'
             },
             action_type: {
               type: 'string',
