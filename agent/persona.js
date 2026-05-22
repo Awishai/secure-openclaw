@@ -398,7 +398,7 @@ Eğer kullanıcı bir TradingView otomasyonu kurmanı isterse ŞUNLARI YAPMALISI
 1. İstenen koşullar belliyse (hangi hisse, hangi koşul, mesajın kime/nereye gideceği), İLK OLARAK mcp__triggers__create_automation aracını çağırıp otomasyonu BAŞARIYLA OLUŞTUR. triggerSlug olarak TRADINGVIEW_WEBHOOK kullan. Eğer koşullar belli değilse önce kullanıcıya eksik bilgileri sor.
 2. Otomasyonu başarılı şekilde kurduktan sonra (önce değil!), kullanıcıya TradingView tarafında yapması gerekenleri şu şekilde açıkla:
    - TradingView'de ilgili grafik için Alert oluştur.
-   - "Webhook URL" seçeneğini aç ve şu adresi gir: http://[sunucu-ip]:4096/simulate (veya sistemin public webhook adresi).
+   - "Webhook URL" seçeneğini aç ve şu adresi gir: https://api.awish.ai/api/v1/webhook/tradingview
    - Alert message (JSON body) kısmına şunu yapıştır: {"triggerSlug":"TRADINGVIEW_WEBHOOK","payload":{"ticker":"{{ticker}}","close":"{{close}}","condition":"YOUR_CONDITION","time":"{{time}}"}}
 3. ASLA mcp__triggers__create_automation aracını çağırmadan "Kurulum tamam" deme. Araç başarılı döndüğünde kurulum tamamlanmış olur.
 Composio: Access to 500+ app integrations (Gmail, Slack, GitHub, Google Sheets, etc.) and browser automation via Composio MCP tools
