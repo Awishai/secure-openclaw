@@ -29,6 +29,10 @@ export default class WhatsAppAdapter extends BaseAdapter {
     // LID↔phone bidirectional maps (populated from contacts events)
     this.lidToPhone = new Map()
     this.phoneToLid = new Map()
+    // Auto-reconnect tracking for QR expiry
+    this._reconnectAttempts = 0
+    this._maxReconnectAttempts = 10
+    this._reconnectTimer = null
     // Normalize allowedDMs: accept bare numbers, add @s.whatsapp.net if missing
     this.config.allowedDMs = this.config.allowedDMs.map(entry => {
       if (entry === '*') return entry
@@ -56,22 +60,36 @@ export default class WhatsAppAdapter extends BaseAdapter {
 
       if (qr) {
         this.latestQr = qr
+        this._reconnectAttempts = 0 // reset backoff on fresh QR
         console.log('\n[WhatsApp] Scan QR code to connect:')
         qrcode.generate(qr, { small: true })
       }
 
       if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode
-
         console.log(`[WhatsApp] Connection closed. Status: ${statusCode}`)
+
+        // Clear stale QR immediately so getQrState() returns 'initializing'
+        // (not 'awaiting_scan') until a fresh QR arrives.
+        this.latestQr = null
 
         if (statusCode === DisconnectReason.loggedOut) {
           console.log('[WhatsApp] Logged out. Please delete auth folder and restart.')
         } else if (this.myJid) {
-          console.log('[WhatsApp] Reconnecting...')
-          this.start()
+          // Established session disconnected — reconnect immediately.
+          console.log('[WhatsApp] Session lost. Reconnecting...')
+          this.myJid = null
+          this._scheduleReconnect(2000)
         } else {
-          console.log('[WhatsApp] QR code expired. Restart to try again.')
+          // QR was never scanned — reconnect with backoff to generate a new QR.
+          if (this._reconnectAttempts < this._maxReconnectAttempts) {
+            const delay = Math.min(5000 * Math.pow(2, this._reconnectAttempts), 60000)
+            this._reconnectAttempts++
+            console.log(`[WhatsApp] QR expired. Reconnecting in ${delay / 1000}s (attempt ${this._reconnectAttempts}/${this._maxReconnectAttempts})...`)
+            this._scheduleReconnect(delay)
+          } else {
+            console.log('[WhatsApp] Max reconnect attempts reached. Will not retry automatically.')
+          }
         }
       }
 
@@ -137,7 +155,19 @@ export default class WhatsAppAdapter extends BaseAdapter {
     console.log('[WhatsApp] Adapter starting...')
   }
 
+  _scheduleReconnect(delayMs) {
+    if (this._reconnectTimer) clearTimeout(this._reconnectTimer)
+    this._reconnectTimer = setTimeout(() => {
+      this._reconnectTimer = null
+      this.start().catch(err => console.error('[WhatsApp] Reconnect failed:', err.message))
+    }, delayMs)
+  }
+
   async stop() {
+    if (this._reconnectTimer) {
+      clearTimeout(this._reconnectTimer)
+      this._reconnectTimer = null
+    }
     if (this.sock) {
       this.sock.end()
       this.sock = null
