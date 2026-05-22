@@ -52,24 +52,23 @@ describe('buildSystemPrompt — Awish persona', () => {
     })
   })
 
-  describe('Brand voice & tone (warm-professional)', () => {
-    it('declares a warm-professional brand voice', () => {
+  describe('Brand voice & tone (conversational)', () => {
+    it('declares a conversational and deeply human brand voice', () => {
       const p = render()
-      expect(p).toMatch(/warm[- ]professional/i)
+      expect(p).toMatch(/warm, highly conversational, and deeply human/i)
     })
 
-    it('drops the prior "speak only when necessary" minimalism', () => {
+    it('encourages natural conversational chat rather than robotic brevity', () => {
       const p = render()
-      // The old prompt said `speak only when necessary and get straight to the point.`
-      // The new persona is helpful + concise, not silent.
+      // The new persona emphasizes natural chat and brainstorming
+      expect(p).toMatch(/Chat naturally/i)
+      expect(p).toMatch(/brainstorm with them/i)
       expect(p).not.toMatch(/speak only when necessary/i)
     })
 
-    it('still bans English sycophancy openers but allows natural Turkish acks', () => {
+    it('allows natural friendly fillers in conversation', () => {
       const p = render()
-      expect(p).toMatch(/Of course!?/)        // listed as banned
-      expect(p).toMatch(/Certainly!?/)        // listed as banned
-      expect(p).toMatch(/Tabii|Hallediyorum|Bak[ıi]yorum/) // explicitly allowed examples
+      expect(p).toMatch(/Tabii ki|Harika fikir|Hemen hallediyorum|Anlad[ıi]m|S[üu]per/) 
     })
 
     it('requires same-language replies', () => {
