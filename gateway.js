@@ -503,7 +503,10 @@ class Gateway {
           // Use an isolated cron session (not the user's chat session) to avoid
           // conversation history confusing the agent into thinking this is a setup
           // request rather than a live execution.
-          const cronSessionKey = `cron:${jobId}`
+          // Use a timestamp-suffixed key so each run starts with a clean history;
+          // otherwise the agent sees "I already sent RSI 22.49 last run" and
+          // returns NO_UPDATE even when the condition is still active.
+          const cronSessionKey = `cron:${jobId}:${Date.now()}`
           const cronMessage = `[SCHEDULED TASK] Execute the following task immediately using Composio tools. Do NOT reply conversationally. Just run the tools and report the result:\n\n${message}`
           console.log(`[Cron] Invoking agent with isolated session ${cronSessionKey} (userId=${userId || 'none'})`)
           const response = await this.agentRunner.enqueueBackground(
