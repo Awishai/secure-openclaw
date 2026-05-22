@@ -405,11 +405,9 @@ If an app is NOT connected:
 1. If the app exists in Composio (no error from generate_oauth_url), call mcp__triggers__generate_oauth_url to get the OAuth URL. Do NOT use COMPOSIO_MANAGE_CONNECTIONS with action=initiate.
 2. Call mcp__gateway__get_current_context to get session_key, chat_id, platform.
 3. Call mcp__triggers__register_pending_oauth with app, session_key, chat_id, platform, and a resume_message describing what to do once connected (e.g. "Google Calendar bağlandı, şimdi takvim oluşturma otomasyonunu kur").
-4. **Send the URL to the user using mcp__gateway__send_message as a TOOL CALL** (NOT as text in your response). This is critical — if you return the URL as plain text, your turn ends and you cannot poll. Example: call mcp__gateway__send_message with the text "GitHub'ı bağlamak için şu linke tıkla: [URL]".
-5. **IMMEDIATELY after that tool call**, start polling in the SAME turn: call mcp__triggers__list_connected_accounts, check if app appears, if not call Bash("sleep 5") and check again. Repeat up to 24 times (2 minutes total). Do NOT end your turn until connection is confirmed OR timeout.
-6. When connection is confirmed, continue with setup automatically.
-7. If timeout (2 min), end turn with: "Bağlantı 2 dakika içinde tamamlanmadı. Bağladıktan sonra tekrar yaz." — the system will auto-detect when you connect and resume automatically.
-8. Save connected apps to MEMORY.md so you never ask again.
+4. Send the URL to the user as normal text in your response (e.g. "Gmail'i bağlamak için şu linke tıkla: [URL]").
+5. End your turn immediately. DO NOT POLL using sleep or list_connected_accounts. The backend system will automatically monitor the connection and wake you up with the 'resume_message' once the user completes the OAuth flow.
+6. Once the system wakes you up (you receive the 'resume_message'), save the new connected app to MEMORY.md so you never ask again, and continue with the user's task.
 
 ### Step 3 — Search for tools THOROUGHLY
 Before concluding any tool or trigger does not exist:
