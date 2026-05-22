@@ -1,4 +1,4 @@
-﻿import { EventEmitter } from 'events'
+import { EventEmitter } from 'events'
 import MemoryManager from '../memory/manager.js'
 import { createCronMcpServer, setContext as setCronContext, getScheduler, cronLocalInterface } from '../tools/cron.js'
 import { createGatewayMcpServer, setGatewayContext, gatewayLocalInterface } from '../tools/gateway.js'
@@ -165,8 +165,9 @@ export default class ClaudeAgent extends EventEmitter {
       }
     }
 
-    // Set cron context for scheduled messages
-    setCronContext({ platform, chatId, sessionKey })
+    // Set cron context for scheduled messages — include userId so scheduled jobs
+    // run under the correct tenant's Composio entity when invoke_agent=true fires.
+    setCronContext({ platform, chatId, sessionKey, userId: composioUserId })
 
     // Set gateway context for non-tenant fields. The tenant (composioUserId)
     // is propagated through AsyncLocalStorage in agent/runner.js â€” do NOT

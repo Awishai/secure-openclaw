@@ -488,8 +488,8 @@ class Gateway {
 
   setupCronExecution() {
     // Handle cron job execution - send scheduled messages or invoke agent
-    this.agentRunner.agent.cronScheduler.on('execute', async ({ jobId, platform, chatId, sessionKey, message, invokeAgent }) => {
-      console.log(`[Cron] ⏰ Executing job ${jobId}${invokeAgent ? ' (invoking agent)' : ''}`)
+    this.agentRunner.agent.cronScheduler.on('execute', async ({ jobId, platform, chatId, sessionKey, message, invokeAgent, userId }) => {
+      console.log(`[Cron] ⏰ Executing job ${jobId}${invokeAgent ? ' (invoking agent)' : ''}${userId ? ` for user=${userId}` : ''}`)
 
       const adapter = this.adapters.get(platform)
       if (!adapter) {
@@ -505,12 +505,13 @@ class Gateway {
           // request rather than a live execution.
           const cronSessionKey = `cron:${jobId}`
           const cronMessage = `[SCHEDULED TASK] Execute the following task immediately using Composio tools. Do NOT reply conversationally. Just run the tools and report the result:\n\n${message}`
-          console.log(`[Cron] Invoking agent with isolated session ${cronSessionKey}`)
+          console.log(`[Cron] Invoking agent with isolated session ${cronSessionKey} (userId=${userId || 'none'})`)
           const response = await this.agentRunner.enqueueBackground(
             cronSessionKey,
             cronMessage,
             platform,
-            chatId
+            chatId,
+            userId || null  // Pass tenant userId so Composio MCP is properly scoped
           )
 
           // NO_UPDATE means the task ran but found nothing new — skip notification

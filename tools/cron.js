@@ -55,7 +55,7 @@ class CronScheduler extends EventEmitter {
   }
 
   scheduleDelayed(params) {
-    const { platform, chatId, message, delaySeconds, description, sessionKey, invokeAgent } = params
+    const { platform, chatId, message, delaySeconds, description, sessionKey, invokeAgent, userId } = params
     const id = this.generateId()
     const executeAt = Date.now() + (delaySeconds * 1000)
 
@@ -63,6 +63,7 @@ class CronScheduler extends EventEmitter {
       id, type: 'delayed', platform, chatId, sessionKey, message, executeAt,
       description: description || `Send in ${delaySeconds}s`,
       invokeAgent: invokeAgent || false,
+      userId: userId || null,
       createdAt: Date.now()
     }
 
@@ -74,7 +75,7 @@ class CronScheduler extends EventEmitter {
   }
 
   scheduleRecurring(params) {
-    const { platform, chatId, message, intervalSeconds, description, sessionKey, invokeAgent } = params
+    const { platform, chatId, message, intervalSeconds, description, sessionKey, invokeAgent, userId } = params
     const id = this.generateId()
 
     const job = {
@@ -82,6 +83,7 @@ class CronScheduler extends EventEmitter {
       intervalMs: intervalSeconds * 1000,
       description: description || `Every ${intervalSeconds}s`,
       invokeAgent: invokeAgent || false,
+      userId: userId || null,
       createdAt: Date.now(), lastRun: null, runCount: 0
     }
 
@@ -93,13 +95,14 @@ class CronScheduler extends EventEmitter {
   }
 
   scheduleCron(params) {
-    const { platform, chatId, message, cron, description, sessionKey, invokeAgent } = params
+    const { platform, chatId, message, cron, description, sessionKey, invokeAgent, userId } = params
     const id = this.generateId()
 
     const job = {
       id, type: 'cron', platform, chatId, sessionKey, message, cron,
       description: description || `Cron: ${cron}`,
       invokeAgent: invokeAgent || false,
+      userId: userId || null,
       createdAt: Date.now(), lastRun: null, runCount: 0
     }
 
@@ -278,7 +281,8 @@ class CronScheduler extends EventEmitter {
       chatId: job.chatId,
       sessionKey: job.sessionKey,
       message: job.message,
-      invokeAgent: job.invokeAgent || false
+      invokeAgent: job.invokeAgent || false,
+      userId: job.userId || null
     })
 
     if (job.type === 'delayed') this.cancel(job.id)
@@ -297,7 +301,7 @@ class CronScheduler extends EventEmitter {
 const scheduler = new CronScheduler()
 
 // Context holder for current session info
-let currentContext = { platform: 'unknown', chatId: null, sessionKey: null }
+let currentContext = { platform: 'unknown', chatId: null, sessionKey: null, userId: null }
 
 /**
  * Set the current context for tool calls
@@ -338,7 +342,8 @@ export function createCronMcpServer() {
             message: args.message,
             delaySeconds: args.delay_seconds,
             description: args.description,
-            invokeAgent: args.invoke_agent
+            invokeAgent: args.invoke_agent,
+            userId: currentContext.userId
           })
 
           return {
@@ -367,7 +372,8 @@ export function createCronMcpServer() {
             message: args.message,
             intervalSeconds: args.interval_seconds,
             description: args.description,
-            invokeAgent: args.invoke_agent
+            invokeAgent: args.invoke_agent,
+            userId: currentContext.userId
           })
 
           return {
@@ -396,7 +402,8 @@ export function createCronMcpServer() {
             message: args.message,
             cron: args.cron,
             description: args.description,
-            invokeAgent: args.invoke_agent
+            invokeAgent: args.invoke_agent,
+            userId: currentContext.userId
           })
 
           return {
@@ -538,7 +545,8 @@ export const cronLocalInterface = {
           message: input.message,
           delaySeconds: input.delay_seconds,
           description: input.description,
-          invokeAgent: input.invoke_agent
+          invokeAgent: input.invoke_agent,
+          userId: currentContext.userId
         })
         return JSON.stringify(result, null, 2)
       }
@@ -550,7 +558,8 @@ export const cronLocalInterface = {
           message: input.message,
           intervalSeconds: input.interval_seconds,
           description: input.description,
-          invokeAgent: input.invoke_agent
+          invokeAgent: input.invoke_agent,
+          userId: currentContext.userId
         })
         return JSON.stringify(result, null, 2)
       }
@@ -562,7 +571,8 @@ export const cronLocalInterface = {
           message: input.message,
           cron: input.cron,
           description: input.description,
-          invokeAgent: input.invoke_agent
+          invokeAgent: input.invoke_agent,
+          userId: currentContext.userId
         })
         return JSON.stringify(result, null, 2)
       }
