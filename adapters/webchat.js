@@ -217,6 +217,14 @@ export default class WebChatAdapter extends BaseAdapter {
         })
         res.flushHeaders()
 
+        // If another backend replica already has an SSE open for this session,
+        // close it gracefully before replacing. This prevents the old replica
+        // from receiving responses meant for this new connection.
+        const existingSess = this.sessions.get(sessionId)
+        if (existingSess && !existingSess.res.writableEnded) {
+          try { existingSess.res.end() } catch { /* ignore */ }
+        }
+
         this.sessions.set(sessionId, { res, userId: userIdParam })
         console.log(`[WebChat] Session opened: ${sessionId} (user=${userIdParam || 'anon'})`)
 
@@ -229,7 +237,13 @@ export default class WebChatAdapter extends BaseAdapter {
 
         req.on('close', () => {
           clearInterval(keepAlive)
-          this.sessions.delete(sessionId)
+          // Only delete if this connection is still the active one for this session.
+          // A newer SSE connection from another backend replica may have replaced this one;
+          // deleting it would orphan that replica and cause its responses to be lost.
+          const current = this.sessions.get(sessionId)
+          if (current && current.res === res) {
+            this.sessions.delete(sessionId)
+          }
           console.log(`[WebChat] Session closed: ${sessionId}`)
         })
 
